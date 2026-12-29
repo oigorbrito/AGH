@@ -25,8 +25,8 @@ Before modifying code or documentation:
 
 ## Repository Map & Verification
 
-- `src/` — project implementation; `tests/` — automated test suites
+- `src/` — repository harness implementation; `packages/` — imported Agnes Harness packages; `tests/` — Python harness tests and `packages/*/test/` — upstream TypeScript tests
 - `scripts/` — `harness.py`, `bootstrap.py`, `install-hooks.py`
 - `policy/` — `project-state.json`; `docs/` — `MATURITY.md`, `ARCHITECTURE.md`, `TESTING.md`
 - `.agents/skills/` — workspace agent skills
-- Canonical verification: `make verify` (or `python scripts/harness.py` and `python -m unittest discover -s tests -v`)
+- Canonical verification: `make verify` (Python evidence harness and tests, then the pinned TypeScript typecheck and stage-specific tests; see `docs/TESTING.md`)

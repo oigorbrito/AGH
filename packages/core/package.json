@@ -1,0 +1,29 @@
+{
+  "name": "@agnes/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./delivery": "./src/delivery.ts",
+    "./artifacts": "./src/artifacts/index.ts",
+    "./command-table": "./src/command-table/index.ts",
+    "./testkit": "./testkit/index.ts",
+    "./testkit/context-pipeline": "./test/helpers/context-pipeline.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@agnes/protocol": "workspace:*",
+    "@agnes/protocol-validation": "workspace:*",
+    "@agnes/extension-api": "workspace:*",
+    "@sinclair/typebox": "0.34.33",
+    "@agnes/core-common": "workspace:*",
+    "@agnes/core-child-control": "workspace:*",
+    "@agnes/core-ledger": "workspace:*",
+    "@agnes/core-effects": "workspace:*"
+  },
+  "license": "Apache-2.0"
+}

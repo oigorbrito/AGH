@@ -1,0 +1,18 @@
+{
+  "name": "agnes-harness-core-port",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.5",
+  "engines": {
+    "node": ">=24.10"
+  },
+  "scripts": {
+    "typecheck": "node tools/toolchain/check.mjs && tsc -b",
+    "test:core": "node tools/toolchain/check.mjs && vitest run packages/core/test/command-table-policy.test.ts packages/core-common/test packages/core-child-control/test packages/core-effects/test packages/protocol/test/validate.test.ts packages/protocol/test/schema-files.test.ts packages/protocol/test/security-boundary.test.ts packages/resource-control-contracts/test --maxWorkers=1"
+  },
+  "devDependencies": {
+    "@types/node": "26.4.1",
+    "typescript": "7.0.2",
+    "vitest": "5.0.0"
+  }
+}

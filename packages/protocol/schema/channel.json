@@ -1,0 +1,555 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agnes.ai/schema/channel.json",
+  "title": "Channel credentials and transport authentication",
+  "$defs": {
+    "Credential": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/JwtCredential"
+        },
+        {
+          "$ref": "#/$defs/SourceAuthCredential"
+        },
+        {
+          "$ref": "#/$defs/PortalIdentityCredential"
+        },
+        {
+          "$ref": "#/$defs/LocalCredential"
+        },
+        {
+          "$ref": "#/$defs/ChannelCredential"
+        }
+      ],
+      "x-secret": true
+    },
+    "ApprovalAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["decisionKey", "verdict", "approverCredential"],
+          "properties": {
+            "verdict": {
+              "enum": ["allowed-once", "allowed-session", "allowed-permanent", "rejected"]
+            },
+            "approverCredential": {
+              "$ref": "#/$defs/Credential"
+            },
+            "decisionKey": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["requestSeq", "verdict", "approverCredential"],
+          "properties": {
+            "requestSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "verdict": {
+              "enum": ["allowed-once", "allowed-session", "allowed-permanent", "rejected"]
+            },
+            "approverCredential": {
+              "$ref": "#/$defs/Credential"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["decisionKey", "requestSeq", "verdict", "approverCredential"],
+          "properties": {
+            "requestSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "verdict": {
+              "enum": ["allowed-once", "allowed-session", "allowed-permanent", "rejected"]
+            },
+            "approverCredential": {
+              "$ref": "#/$defs/Credential"
+            },
+            "decisionKey": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        }
+      ]
+    },
+    "DirectoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "syncedAt"],
+      "properties": {
+        "kind": {
+          "enum": ["user", "dept"]
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "userIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "attrs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "x-trust": "untrusted"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ChannelCapabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["edit", "card", "thread", "attachment"],
+      "properties": {
+        "edit": {
+          "type": "boolean"
+        },
+        "card": {
+          "type": "boolean"
+        },
+        "thread": {
+          "type": "boolean"
+        },
+        "attachment": {
+          "type": "boolean"
+        },
+        "reactions": {
+          "type": "boolean"
+        },
+        "typing": {
+          "type": "boolean"
+        },
+        "voice": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ChannelManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName",
+        "version",
+        "connection",
+        "capabilities",
+        "credentials",
+        "limits",
+        "events"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "displayNames": {
+          "description": "Optional localized channel names. Use the current UI language, then displayName, then id. Does not change channel identity or routing.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "en": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "\\S" },
+            "zh-CN": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "\\S" }
+          }
+        },
+        "icon": {
+          "description": "Optional PNG/JPEG data URL, at most 32768 characters. Harness displays a default channel icon when omitted or undecodable; recommended square image up to 512 by 512 pixels.",
+          "type": "string",
+          "maxLength": 32768,
+          "pattern": "^data:image/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "connection": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["modes", "default"],
+          "properties": {
+            "modes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "enum": ["stream", "websocket", "longpoll", "webhook"]
+              }
+            },
+            "default": {
+              "enum": ["stream", "websocket", "longpoll", "webhook"]
+            }
+          }
+        },
+        "capabilities": {
+          "$ref": "#/$defs/ChannelCapabilities"
+        },
+        "credentials": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["required", "optional", "exposes"],
+          "properties": {
+            "required": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "optional": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "exposes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+              }
+            },
+            "fields": {
+              "description": "Optional UI metadata per credential slot (localized labels, placeholders, and HTTPS documentation links).",
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+              },
+              "maxProperties": 32,
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["en"],
+                    "properties": {
+                      "en": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" },
+                      "zh-CN": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" }
+                    }
+                  },
+                  "placeholder": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "docsUrl": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "format": "agnes-plugin-docs-url"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["textChars", "cardBytes", "editWindowMs"],
+          "properties": {
+            "textChars": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "cardBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "editWindowMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxAttachmentBytes": {
+              "description": "Optional per-attachment byte cap declared by the channel adapter. Outbound attachments default to 20 MiB and a declared limit is capped at 30,000,000 bytes.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "allowedAttachmentMimes": {
+              "description": "Optional allowlist of exact MIME types or type wildcards (e.g. 'image/png', 'image/*', 'application/pdf') supported for outbound attachments.",
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 192,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}/(?:\\*|[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,127})$"
+              }
+            },
+            "rate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "perChatPerMin": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "perAccountPerSec": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["supported"],
+          "properties": {
+            "supported": {
+              "type": "array",
+              "items": {
+                "enum": ["message", "cardAction", "groupJoin", "reaction"]
+              }
+            }
+          }
+        },
+        "directory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["supported"],
+          "properties": {
+            "supported": {
+              "type": "boolean"
+            },
+            "unit": {
+              "enum": ["dept", "group"]
+            }
+          }
+        },
+        "auth": {
+          "description": "Optional declarative interactive authentication modes supported by the channel provider.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["modes", "default", "credentialKeys"],
+          "properties": {
+            "modes": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "enum": ["credentials", "qr", "device-code"]
+              }
+            },
+            "default": {
+              "enum": ["credentials", "qr", "device-code"]
+            },
+            "sessionBinding": {
+              "description": "Supports owner-approved QR authentication and discovery of the authenticated account's single direct chat.",
+              "type": "boolean"
+            },
+            "credentialKeys": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "JwtCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "token"],
+      "properties": {
+        "kind": {
+          "const": "jwt"
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 8192
+        }
+      },
+      "x-secret": true
+    },
+    "SourceAuthCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "timestamp", "signature", "nonce"],
+      "properties": {
+        "kind": {
+          "const": "source-auth"
+        },
+        "timestamp": {
+          "type": "integer"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^v0=[0-9a-f]{64}$"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        }
+      },
+      "x-secret": true
+    },
+    "PortalIdentityCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "token"],
+      "properties": {
+        "kind": {
+          "const": "portal-identity"
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 8192
+        }
+      },
+      "x-secret": true
+    },
+    "LocalCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "const": "local"
+        },
+        "bundledApp": {
+          "description": "The bundled application's proof for this connection's client id, keyed by the daemon; accepted on the Unix socket only.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "x-secret": true
+    },
+    "SurfaceAuthCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sourceId", "source", "subject"],
+      "properties": {
+        "kind": {
+          "const": "surface"
+        },
+        "sourceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceAuthCredential"
+        },
+        "subject": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/JwtCredential"
+            },
+            {
+              "$ref": "#/$defs/PortalIdentityCredential"
+            }
+          ]
+        }
+      },
+      "x-secret": true
+    },
+    "Auth": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/JwtCredential"
+        },
+        {
+          "$ref": "#/$defs/SourceAuthCredential"
+        },
+        {
+          "$ref": "#/$defs/PortalIdentityCredential"
+        },
+        {
+          "$ref": "#/$defs/LocalCredential"
+        },
+        {
+          "$ref": "#/$defs/SurfaceAuthCredential"
+        }
+      ],
+      "x-secret": true
+    },
+    "ChannelCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "channel", "accountId", "userId", "chatId", "chatType"],
+      "properties": {
+        "kind": {
+          "const": "channel"
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "unionId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "chatId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "chatType": {
+          "enum": ["dm", "group", "thread"]
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "raw": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "x-trust": "untrusted"
+        }
+      },
+      "x-secret": true
+    }
+  }
+}

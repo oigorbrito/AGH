@@ -26,7 +26,10 @@ class HarnessTests(unittest.TestCase):
     def test_release_activates_release_conditioned_checks(self):
         s = self.base_state()
         s["release"]["made"] = True
-        fs = h.findings(s, ROOT)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            (tmp / "README.md").write_text("STATUS: NOT_RELEASED\n", encoding="utf-8")
+            fs = h.findings(s, tmp)
         self.assertTrue(any(x.control == "OSPS-DO-01.01" and x.status == h.GAP for x in fs))
 
     def test_level_two_reassessment_is_signal_not_auto_promotion(self):
@@ -69,6 +72,24 @@ class HarnessTests(unittest.TestCase):
             (tmp / "cmd").mkdir()
             (tmp / "cmd" / "main.go").write_text("package main", encoding="utf-8")
             self.assertTrue(h.source_files_present(tmp))
+
+    def test_project_scans_ignore_dependency_and_build_trees(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            generated = tmp / "packages" / "sample" / "node_modules" / "dep"
+            generated.mkdir(parents=True)
+            (generated / "fake.test.ts").write_text("// generated", encoding="utf-8")
+            built = tmp / "packages" / "sample" / "dist"
+            built.mkdir()
+            (built / "built.test.js").write_text("// generated", encoding="utf-8")
+            self.assertFalse(h.source_files_present(tmp))
+            self.assertEqual(h.project_test_files(tmp), [])
+            source = tmp / "packages" / "sample" / "src"
+            source.mkdir()
+            (source / "index.ts").write_text("export {}", encoding="utf-8")
+            (source / "index.test.ts").write_text("// project test", encoding="utf-8")
+            self.assertTrue(h.source_files_present(tmp))
+            self.assertEqual([p.name for p in h.project_test_files(tmp)], ["index.test.ts"])
 
     def test_level_three_testing_doc_check(self):
         s = self.base_state()

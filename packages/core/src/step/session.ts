@@ -1,0 +1,2627 @@
+import { DEFAULT_CONTEXT_PIPELINE_PINS } from '@agnes/core-common/context-pipeline'
+import { LEGACY_LOOP } from '@agnes/core-common/loop/registry'
+import { canonicalJson, sha256Hex } from '@agnes/core-common/request/hash'
+import { type OpStateObj, opMark, withPhase } from '@agnes/core-common/step/op-state'
+import type { PresetView } from '@agnes/core-common/step/preset'
+import {
+  type Clock,
+  CoreError,
+  type Event,
+  type EventInput,
+  type IdMinter,
+  type Seq,
+} from '@agnes/core-common/types'
+import { isPending } from '@agnes/core-effects/effects/approval-answer'
+import { EffectRuntime } from '@agnes/core-effects/effects/effect'
+import { type ExecuteAttempt, ExecutePermitRegistry } from '@agnes/core-effects/effects/execute-permits'
+import { type NestedToolLease, NestedToolScheduler } from '@agnes/core-effects/effects/scheduler'
+import type {
+  ApprovalAnswer,
+  ApprovalRequest,
+  Pending,
+  Verdict,
+  VerifierVerdict,
+} from '@agnes/core-effects/effects/seams'
+import type { ChildrenFactory, ToolContextDeps } from '@agnes/core-effects/effects/tool-context'
+import {
+  assertToolDispatchAvailable,
+  dispatchTool,
+  type HostDispatchObservation,
+  type HostToolDispatchPort,
+} from '@agnes/core-effects/effects/tool-dispatch'
+import { ToolPolicyRegistry, ToolRuntimeRegistry } from '@agnes/core-effects/effects/tool-providers'
+import { type CachedToolRuntime, sessionToolRuntime } from '@agnes/core-effects/effects/tool-runtime'
+import type { SeamRuntime } from '@agnes/core-effects/effects/wrap'
+import { bindSummaryRefSelections } from '@agnes/core-ledger'
+import type { InvariantRegistry } from '@agnes/core-ledger/invariants/registry'
+import { scanPages } from '@agnes/core-ledger/log/scan-pages'
+import type { AppendOptions, SessionLogImpl, Timers } from '@agnes/core-ledger/log/session-log'
+import type { ScanQuery } from '@agnes/core-ledger/log/storage'
+import type { RlafRange } from '@agnes/core-ledger/project/rlaf'
+import type { SurfaceCache, SurfaceNode } from '@agnes/core-ledger/project/surface'
+import { attachChildTraces, collectSubagentKeys } from '@agnes/core-ledger/project/trace'
+import { turnsForNodes } from '@agnes/core-ledger/project/turns'
+import {
+  boundedTimelinePage,
+  type CoreUIHistoryPage,
+  type CoreUIOpeningResult,
+  type CoreUIProjectionUpdate,
+  type CoreUITimeline,
+  projectUI,
+  turnCharge,
+  type UIOptions,
+  type UIProjectionCell,
+} from '@agnes/core-ledger/project/ui'
+import { contextTokensAtCut, projectUsage } from '@agnes/core-ledger/project/usage'
+import type { Inbox } from '@agnes/core-ledger/reduce/shapes'
+import { type EffectTree, effectTree, MAINTENANCE_LANE } from '@agnes/core-ledger/reduce/state'
+import { currentOp, type StateTracker } from '@agnes/core-ledger/reduce/tracker'
+import type {
+  HookPayloadMap,
+  HookReturnMap,
+  Logger,
+  LoopContext,
+  LoopDriver,
+  LoopFactory,
+  LoopSelection,
+  LoopStepOutcome,
+  ToolContext,
+  ToolPolicyRegistryPort,
+  ToolResult,
+  ToolRuntime,
+  ToolRuntimeRegistryPort,
+} from '@agnes/extension-api'
+import { ProviderError } from '@agnes/extension-api'
+import type {
+  Actor,
+  ApprovalMode,
+  ExecutionDomain,
+  InferenceEvent,
+  ModelRecord,
+  Provider,
+  RequestBody,
+  RequestMediaHeader,
+  SessionStart,
+  UISpan,
+  UITurn,
+} from '@agnes/protocol'
+import { UI_OPENING_DEFAULT_MAX_NODES, UI_PROJECTION_DEFAULT_MAX_BYTES } from '@agnes/protocol'
+import { quietly } from '../best-effort.js'
+import { forgetIdleChild, idleChildReady } from '../child/idle-retirement.js'
+import {
+  childLifecycle,
+  childLifecycleRevoked,
+  persistChildLifecycleStop,
+  renewChildLifecycle,
+  revokeChildLifecycle,
+} from '../child/lifecycle.js'
+import { roleAuthority, rolePermissionContext } from '../child/role-authority.js'
+import { type ChildRolePort, type RoleDelegation, roleToolSnapshot } from '../child/roles.js'
+import { unbindChildFactory } from '../child/sessions.js'
+import { numberReceiptRefs } from '../execution/turn/context-receipt.js'
+import { runDeferred } from '../execution/turn/deferred.js'
+import type { SessionMemoryDeps } from '../execution/turn/memory-approval.js'
+import { recoverResultImages } from '../execution/turn/tool-artifacts.js'
+import { restoreToolDisclosure } from '../execution/turn/tool-disclosure.js'
+import type { CollectedToolResult, ToolGateInput } from '../execution/turn/tool-gate-contract.js'
+import { turnWaitEvent } from '../execution/turn-wait.js'
+// A type-only import, erased at compile time, so it is not a runtime cycle back to the kernel.
+import type { CoreDiagName, SessionOptions } from '../kernel.js'
+import { Listeners } from '../listeners.js'
+import { releaseAbandonedTakeover } from '../loop/background-takeover-hold.js'
+import { LoopChildren } from '../loop/children.js'
+import { SessionControls } from '../loop/controls.js'
+import { type CoreLoopEventRegistry, LoopEventRegistry } from '../loop/events.js'
+import { scheduleReceiptReplay } from '../loop/late-receipt.js'
+import { drivenOutcome, publicOutcome } from '../loop/outcome.js'
+import { bindPrimaryResend } from '../loop/overflow-recovery.js'
+import { createLoopContext, disposeLoopContext } from '../loop/ports.js'
+import { settleSideCalls } from '../loop/side-call-receipts.js'
+import { recoverModelReservations } from '../loop/side-reservation.js'
+import { drainMaintenance } from '../maintenance/recovery.js'
+import type {
+  AuxiliaryVisionAssemblyInput,
+  AuxiliaryVisionProductionAdmission,
+} from '../orchestrator/auxiliary-vision-assembly.js'
+import type { RequestMediaLimits } from '../orchestrator/request-media.js'
+import type {
+  RequestMediaArtifactReader,
+  RequestMediaSurfaceLimits,
+} from '../orchestrator/request-media-surface.js'
+import { type RefinementDeps, recoverRefinement, refinementAfterTurn } from '../refinement/facade.js'
+import type { RefinementTriggerSink } from '../refinement/triggers.js'
+import { ResourceRegistry } from '../registry/resources.js'
+import { ToolRegistryView } from '../registry/tool-allow.js'
+import type { RegistrySnapshot, ToolRegistry, ToolSource } from '../registry/tools.js'
+import type { ContextPorts } from '../request/context-history.js'
+import { contextProvider, invalidateContext } from '../request/context-send.js'
+import { mergeContributions, type PromptSection } from '../request/contribute.js'
+import type { ContractRef, DeriveOutput, RequestHeaderData } from '../request/derive.js'
+import { sanitize, UNTRUSTED_RULE_SECTION } from '../request/derive.js'
+import { createEnvelopeCache, type EnvelopeCache } from '../request/envelope-cache.js'
+import { type EnvelopeEpochs, nonceFor, recordHeader } from '../request/envelope-epochs.js'
+import type { RequestBody as MintedRequestBody } from '../request/mint.js'
+import { composeSystemPrompt, type PinnedSystemPrompt } from '../request/system-prompt.js'
+import { computerFrames } from '../request/transient-computer-frames.js'
+import type {
+  CurrentRuntimeLookup,
+  RuntimePromptPreload,
+  RuntimePromptPreloader,
+} from '../runtime/current.js'
+import type { HumanAnswerCommand, HumanAnswerContext } from './approval-callback.js'
+import { restoreSessionGrants } from './approval-grants.js'
+import { runCompaction } from './compaction.js'
+import { SessionCompactionWriter } from './context-writer.js'
+import {
+  type AbortResult,
+  abortSession,
+  cancelSessionRuntimes,
+  collectCloseFailures,
+  drainClosingWork,
+  finishAborted,
+  finishStoppedAdmission,
+} from './control.js'
+import { askApprovalAnswer } from './decision-delivery.js'
+import { DecisionCommands, type DecisionSource } from './decisions.js'
+import * as delivery from './delivery-marker.js'
+import { assertCurrentDomainDecisions } from './domain-decision.js'
+import { sysEvent } from './events.js'
+import { appendExtensionEvent, prepareExtensionEvent } from './ext-events.js'
+import { compactionSettingsFor, contextWindowFor } from './gate.js'
+import {
+  createChildTraceProjection,
+  embedWebTimeline,
+  exportVerifiedRlaf,
+  probeWebChildren,
+  queueProjectionRead,
+  webTurns,
+} from './history.js'
+import {
+  HistoryCutCache,
+  type HistoryPageOptions,
+  type HistoryReadAccess,
+  historicalPage,
+  historyHeadPage,
+  historyPageBounds,
+  scanHistoryCut,
+  withHistoryFillChecks,
+} from './history-cut.js'
+import { claimFrom, type EnqueueMsg, inboxEvent, inputTainted, TRIGGER } from './inbox.js'
+import { discloseTools, resolveModel, runInference } from './inference.js'
+import {
+  enqueueInput,
+  type FirstInput,
+  firstQueuedInput,
+  type InputAdmissionOptions,
+  observeInputAdmission,
+  removeQueuedInput,
+} from './input-admission.js'
+import { LoopScope, stepWithinLoopDeadline } from './loop-deadline.js'
+import { resolvedModelInput, supportsComputerUse, toolNamesForModel, toolsForModel } from './model-tools.js'
+import type { OperationCommon } from './operation-common.js'
+import { operationDecisionPort } from './operation-decisions.js'
+import { assertParkedRecoveryCompatible, continueParked } from './parked.js'
+import { type PreviewDelta, PreviewHub, type PreviewSnapshot } from './preview.js'
+import {
+  type CoreOpName,
+  invokeTool,
+  type ModelSelection,
+  runCoreReplacement,
+  setModel,
+  setPreset,
+} from './reentry.js'
+import { type ResumeMode, type ResumeReport, resumeSession } from './resume.js'
+import { assertRetiredReviewSettled } from './retired-review.js'
+import {
+  FailureReceipts,
+  type InferenceFailureSettlement,
+  type RunError,
+  type RunFailureSink,
+} from './run-failure.js'
+import { openCompactionTurn } from './session-compaction.js'
+import {
+  permissionOperator,
+  SessionPermissionAuthority,
+  setSessionYolo,
+} from './session-permission-authority.js'
+import { invalidatePermissionProjection } from './session-permission-projection.js'
+import { driveSessionTurns, type RunOptions } from './session-run.js'
+import { applyTurnCaps, inboxTurnCaps, rehydrateTurnCaps, turnOverrideEvents } from './step-cap.js'
+import * as turnClock from './time-limit.js'
+import { sessionToolCatalog } from './tool-catalog.js'
+import { filteredTools, NO_TOOL_FILTER, type SessionToolFilter, setToolFilter } from './tool-filter.js'
+import { effectiveToolPolicy, sessionFloor } from './tool-policy.js'
+import { runToolsPhase } from './tools.js'
+import { executionSource, linkedTurnStart } from './trace-sources.js'
+import { inboxBudget, rehydratedBudget } from './turn-budget.js'
+import { notifyCommittedTurnHook, notifyLoopTurnEnd } from './turn-observers.js'
+import {
+  attend,
+  attendRecovered,
+  refusesUnanswered,
+  rehydratedCallState,
+  turnRefusesApproval,
+} from './turn-restore.js'
+import { checkedPatchRead, fillPatch, liveWebPatch, type ProjectionOptions } from './ui-patch.js'
+
+/**
+ * One phase edge of a chain committed as a single append. `nextSeq` is the seq this step's first row
+ * will be committed at, or the next step's first row when this step has none.
+ */
+export type ChainStep = {
+  events: EventInput[]
+  next: (cur: OpStateObj | null, nextSeq: Seq) => OpStateObj | null
+}
+
+export type OperationEffectResult = { effects?: EventInput[]; note?: string }
+
+/** An ordinary additive operation; failures are diagnosed and the remaining slot stays runnable. */
+export type SlotOperation = OperationCommon & {
+  slot: 'core' | 'after-core' | 'before-inference'
+}
+
+export type InboxReplacementInput = { inbox: Inbox | undefined; target: 'next-step' }
+export type InboxReplacementOutput = { action: 'none' } | { action: 'claim'; itemId: string }
+export type BudgetReplacementInput = {
+  nextStep: number
+  /** null means no cumulative step ceiling; credit checks still apply. */
+  maxSteps: number | null
+  creditsUsed: number
+  creditsCap: number | null
+}
+export type BudgetReplacementOutput =
+  | { action: 'allow' }
+  | {
+      action: 'end'
+      reason: Extract<TurnEndReason, 'budget' | 'max_steps' | 'blocked'>
+      error?: { code: string; message: string }
+      effects?: EventInput[]
+    }
+  | { action: 'delegated'; outcome: 'ok' | { reason: TurnEndReason } }
+export type InferenceReplacementInput = {
+  request: RequestBody
+  options: { signal: AbortSignal; toolNames: string[] }
+}
+export type ApprovalReplacementInput = { request: ApprovalRequest; signal: AbortSignal }
+export type ToolExecutionReplacementInput = { name: string; args: unknown; context: ToolContext }
+export type StopGateReplacementInput = { turn: number; step: number; proposedReason: 'completed' }
+export type StopGateReplacementOutput =
+  | { action: 'continue'; note: string; effects?: EventInput[] }
+  | {
+      action: 'end'
+      reason: Extract<TurnEndReason, 'completed' | 'blocked'>
+      error?: { code: string; message: string }
+      effects?: EventInput[]
+    }
+  | { action: 'delegated'; outcome: StepOutcome }
+
+export type CoreReplacementInputMap = {
+  Inbox: InboxReplacementInput
+  Budget: BudgetReplacementInput
+  Inference: InferenceReplacementInput
+  Approval: ApprovalReplacementInput
+  ToolExecution: ToolExecutionReplacementInput
+  StopGate: StopGateReplacementInput
+}
+export type CoreReplacementOutputMap = {
+  Inbox: InboxReplacementOutput
+  Budget: BudgetReplacementOutput
+  Inference: AsyncIterable<InferenceEvent>
+  Approval: Verdict | ApprovalAnswer | Pending
+  ToolExecution: ToolResult
+  StopGate: StopGateReplacementOutput
+}
+export type ReplacementContext<K extends CoreOpName> = OpContext & {
+  readonly segment: K
+  readonly input: CoreReplacementInputMap[K]
+  /** Runs the built-in segment once. A replacer must return this exact result if it delegates. */
+  readonly next: () => Promise<CoreReplacementOutputMap[K]>
+}
+export type ReplacementOperation<K extends CoreOpName = CoreOpName> = OperationCommon & {
+  slot: { replace: K }
+  /** Typed replacement entry point; core never mistakes its result for additive `effects`. */
+  replace(ctx: ReplacementContext<K>): Promise<CoreReplacementOutputMap[K]>
+}
+
+/**
+ * A unit of work contributed by the assembly. Replacement operations use a closed, name-indexed
+ * input/output contract; ordinary operations retain their existing additive contract unchanged.
+ */
+export type Operation = SlotOperation | { [K in CoreOpName]: ReplacementOperation<K> }[CoreOpName]
+export type OpContext = {
+  /** Present on admitted operations; candidate reviews use the public decision contract. */
+  decisions?: import('@agnes/extension-api').DecisionReviewPort
+  session: SessionImpl
+  preset: PresetView
+  state: OpStateObj | null
+  /** Present for after-core operations, after the verifier has produced this turn's real result. */
+  verifier?: VerifierVerdict
+  snapshot: RegistrySnapshot
+  signal: AbortSignal
+  /**
+   * The tool names core discloses on this request: the registry snapshot narrowed by the preset's
+   * disclosure policy. It is the offer the model is about to be shown, which is not the same set as
+   * `snapshot` — a deferred tool is registered and not offered — so an operation describing the
+   * model's situation reads this rather than re-deriving it and getting a different answer.
+   */
+  disclosed: readonly string[]
+  /** The slot, route and model id this request resolves to, before it is sent. */
+  model: { slot: string; route: string; model: string }
+}
+
+/**
+ * The in-process hook surface the step machine calls. It is a port, not a seam: the engine behind
+ * it is assembled above core, and a session with no extensions runs against `noopHooks`.
+ */
+export type HookPort = {
+  hasToolCall?(): boolean
+  /** Resources already authorized by this session's discovery lifecycle. */
+  resources?(): ReadonlyArray<import('@agnes/extension-api').ResourceEntry>
+  sessionStart?(p: { reason: 'new' | 'resume'; preset: string; cwd: string }): Promise<void>
+  shutdown?(): Promise<void>
+  /** Passive notification after the terminal transaction; observers cannot change its outcome. */
+  turnEnd?(payload: HookPayloadMap['turn_end']): Promise<void>
+  resetTurn?(): void
+  toolCall(
+    p: ToolGateInput,
+    onDenied?: (source: string) => void,
+    signal?: AbortSignal,
+  ): Promise<{ allow: true } | { allow: false; reason: string }>
+  turnStopping(p: {
+    turn: number
+    step: number
+    proposedReason: string
+    verifier?: VerifierVerdict
+  }): Promise<{ action: 'stop' } | { action: 'continue'; note: string }>
+  context(
+    sections: PromptSection[],
+  ): Promise<{ sections: PromptSection[]; additionalContext: string; untrustedContext: string }>
+  refreshContext?(
+    sections: PromptSection[],
+  ): Promise<{ sections: PromptSection[]; additionalContext: string; untrustedContext: string }>
+  freezeContext?(): { context: HookPort['context']; check(): void }
+  /** Whether foreground assembly must capture context results before projection. */
+  hasContextHooks?(): boolean
+  /** Whether a request transform must run before the request can be counted. */
+  hasRequestTransform?(): boolean
+  beforeRequest(out: DeriveOutput, slot: string, attempt: number): Promise<DeriveOutput>
+  requestPatch?(payload: HookPayloadMap['before_request']): Promise<HookReturnMap['before_request']>
+  beforeStep(p: {
+    turn: number
+    step: number
+    depth: number
+  }): Promise<{ block?: boolean; park?: boolean; reason?: string }>
+  toolResult?(p: HookPayloadMap['tool_result'], signal?: AbortSignal): Promise<CollectedToolResult>
+  /** `rewrittenBy` names the hook sources whose summary or context the answer carries. */
+  approvalRequest?(
+    p: HookPayloadMap['approval_request'],
+  ): Promise<HookReturnMap['approval_request'] & { rewrittenBy?: readonly string[] }>
+  requestError?(p: HookPayloadMap['request_error']): Promise<void>
+  formatDeviation?(p: HookPayloadMap['format_deviation']): Promise<void>
+  hasCompactionInterceptor?(): boolean
+  beforeCompact?(p: HookPayloadMap['before_compact']): Promise<BeforeCompactHookSelection>
+  compact?(p: HookPayloadMap['compact']): Promise<void>
+  subagentStart?(p: HookPayloadMap['subagent_start']): Promise<void>
+  subagentEnd?(p: HookPayloadMap['subagent_end']): Promise<void>
+}
+export type BeforeCompactHookSelection =
+  | Readonly<{ kind: 'unhandled' }>
+  | Readonly<{ kind: 'handled'; plan: HookReturnMap['before_compact'] }>
+export const identityRequest: HookPort['beforeRequest'] = async (out) => out
+export const identityContext: HookPort['context'] = async (sections) => ({
+  sections,
+  additionalContext: '',
+  untrustedContext: '',
+})
+export const noopHooks: HookPort = {
+  toolCall: async () => ({ allow: true }),
+  turnStopping: async () => ({ action: 'stop' }),
+  context: identityContext,
+  beforeRequest: identityRequest,
+  beforeStep: async () => ({}),
+}
+
+export type CompactionPort = {
+  /** Absent is treated as false so older policy-only adapters cannot accidentally disclose a stub. */
+  readonly runnable?: boolean
+  /** Whether threshold compaction is held back this turn because the summary route failed outright. */
+  suspended?(turn: number): boolean
+  shouldCompact(p: {
+    contextTokens: number
+    contextWindow: number
+    reserveTokens: number
+    /**
+     * The most recent inference's cache-read and input token counts, when known. Absent rather
+     * than zeroed when there is nothing to report yet, so an implementation can tell "no signal"
+     * from "a real zero-hit request" instead of reading both as equally cold.
+     */
+    cache?: { cacheRead: number; input: number }
+  }): boolean
+  onOverflow(): 'compaction' | 'failure'
+}
+export const noCompaction: CompactionPort = {
+  runnable: false,
+  shouldCompact: () => false,
+  onOverflow: () => 'failure',
+}
+
+/** Internal ledger-operation result; public drivers use LoopStepOutcome. */
+export type StepOutcome = { phase: string; reason?: TurnEndReason }
+export type TurnEndReason =
+  | 'completed'
+  | 'aborted'
+  | 'error'
+  | 'parked'
+  | 'blocked'
+  | 'budget'
+  | 'max_steps'
+  | 'interrupted'
+export type TurnOutcome = { reason: TurnEndReason; lastSeq: Seq; error?: RunError }
+
+export interface SessionDeps
+  extends ContextPorts,
+    Pick<SessionOptions, 'outwardCommandRules' | 'scopedPermission' | 'uiComponentDeclarations'>,
+    SessionMemoryDeps {
+  roleDelegation?: RoleDelegation
+  childRoles?: ChildRolePort
+  commandPathScope?: import('../command-table/floor.js').CommandPathScope
+  systemPrompt?: PinnedSystemPrompt
+  bindLoopChildren?: (
+    parent: import('@agnes/extension-api').ChildAgentParentScope,
+  ) => import('@agnes/extension-api').ChildAgentSessionService
+  loopChildToolFilter?: import('@agnes/extension-api').ChildAgentToolFilter
+  loopChildren?: import('@agnes/extension-api').ChildAgentSessionService
+  toolRuntimes?: ToolRuntimeRegistryPort
+  toolPolicies?: ToolPolicyRegistryPort
+  loopEvents?: CoreLoopEventRegistry
+  log: SessionLogImpl
+  tracker: StateTracker
+  surface: SurfaceCache
+  inputAdmission?: (commandId: string | undefined, first: boolean) => Promise<void>
+  ui: UIProjectionCell
+  /** Fresh registry runner for inline tool cards. Explicit dynamic fills override it. */
+  slotFills?: () => import('@agnes/core-ledger/project/ui').SlotFillRunner
+  lane: string
+  runtime: SeamRuntime
+  provider: Provider
+  loopFactory: LoopFactory
+  loopSourcePackage?: string | undefined
+  loopResume?: boolean
+  withModelSnapshot?: <T>(operation: () => Promise<T>) => Promise<T>
+  /**
+   * Trusted host boundary for a conservative total-input-token bound when a wire request contains
+   * images and the provider cannot count it. Implementations must account for the complete wire,
+   * including every user-inline image, and return null unless any persisted media manifest can be
+   * aligned exactly with those bytes. Core intentionally supplies no guessed image formula.
+   */
+  imageInputTokenFallback?: (input: {
+    wire: RequestBody
+    media?: RequestMediaHeader
+    imageCount: number
+    signal: AbortSignal
+  }) => Promise<{ tokens: number; imageCount: number } | null> | { tokens: number; imageCount: number } | null
+  /** Trusted Core media composition. Omission preserves the legacy text-placeholder path. */
+  requestMedia?: Readonly<{
+    toolImages?: import('../request/tool-image-policy.js').ToolImagePolicy
+    readArtifact: RequestMediaArtifactReader
+    surfaceLimits: RequestMediaSurfaceLimits
+    mediaLimits: RequestMediaLimits
+    auxiliaryVision?: Readonly<{
+      productionAdmission?: AuxiliaryVisionProductionAdmission
+      timeoutMs: AuxiliaryVisionAssemblyInput['timeoutMs']
+      imageLimits: AuxiliaryVisionAssemblyInput['imageLimits']
+      maxOutputTokens: number
+      transformImage?: AuxiliaryVisionAssemblyInput['transformImage']
+    }>
+  }>
+  registry: ToolRegistry
+  /** Legacy fixed resource table used when Host does not supply a current-generation lookup. */
+  resources?: ResourceRegistry
+  /** Host-owned current generation lookup. Omission preserves the fixed-registry behavior. */
+  currentRuntime?: CurrentRuntimeLookup
+  sessionOverlay?: import('../runtime/overlay.js').SessionOverlayPort
+  operations: Operation[]
+  preset: PresetView
+  contract: ContractRef
+  contractForModel?: (target: { route: string; model: string }) => ContractRef
+  children: ChildrenFactory
+  /** Safe authority data; raw workspace runtime capabilities are consumed before Session publish. */
+  workspaceIdentity?: import('@agnes/core-effects/workspace/runtime').WorkspaceSessionIdentity
+  /** Sole invocation lease owner for workspace-bound effects. */
+  workspaceInvocation?: import('@agnes/core-effects/workspace/runtime').WorkspaceInvocationPort
+  /** Host publication admission used before every workspace invocation acquire. */
+  workspacePublication?: import('@agnes/core-effects/workspace/runtime').WorkspacePublicationDispatch
+  /** The sole workspace close delegate retained by this session. */
+  workspaceLease?: import('@agnes/core-effects/workspace/runtime').SessionWorkspaceLifecycle
+  /** Host-owned reservation port inherited by default child factories. */
+  childWorkspaceRuntime?: import('@agnes/core-effects/workspace/runtime').ChildWorkspaceRuntimePort
+  ids: IdMinter
+  clock: Clock
+  actor: Actor
+  resolvedProfileHash: string | null
+  resolvedPresetHash?: string
+  policyDigest?: string | null
+  /** Carried into a new session/start only; a reopened ledger keeps the one it has. */
+  imported?: SessionStart['imported']
+  delegation?: SessionStart['delegation']
+  cwd: string
+  /** Extra directories this session's workspace binding admits (paths only); omitted when none. */
+  extraDirectories?: readonly string[]
+  netFetch: ToolContextDeps['netFetch']
+  publicFetch?: ToolContextDeps['publicFetch']
+  /** Trusted resolved profile value. Omission preserves the safe manual default. */
+  toolPolicySettings?: (
+    basePolicy: string,
+    signal: AbortSignal,
+  ) => Promise<import('@agnes/extension-api').ToolPolicySelection>
+  approvalMode?: ApprovalMode
+  /** Host-private attestation boundary for native dispatches. */
+  hostToolDispatch?: HostToolDispatchPort
+  logger: Logger
+  onRunFailure?: RunFailureSink
+  timers?: Timers
+  /** How long one `loopDriver.step` may stay silent, with no progress and no platform-owned wait in flight, before the turn ends as an error. Defaults to 30 minutes, and is never below the model timeout. */
+  loopStepTimeoutMs?: number
+  /** How long `close()` waits for work in flight to come to rest after cancelling it. Defaults to 30 seconds. */
+  closeDrainMs?: number
+  hooks?: HookPort
+  compaction?: CompactionPort
+  /** Host-private request contribution; never exposed through extension hook payloads. */
+  runtimePromptPreloader?: RuntimePromptPreloader
+  /** Whether refinement experience is delivered to the next request; omitted means off. */
+  refinementEnabled?: () => boolean
+  /** Takes automatic refinement candidates (compaction, repeated failure); omitted means none. */
+  refinementTriggers?: RefinementTriggerSink
+  /** Runs refinement plans and applies them between turns; omitted means refinement is unavailable. */
+  refinement?: RefinementDeps
+  agnesVersion?: string
+  /** Host-resolved session owner, asked per tool call; undefined when unknown (never empty). */
+  sessionPrincipal?: (sessionKey: string) => string | undefined
+  /**
+   * Shared across every session the owning Kernel assembles; `@agnes/core`'s own checks are always
+   * registered against it (see `Kernel`'s constructor). Not read anywhere in this file yet: wiring
+   * the step machine itself to run invariant checks is later work, not part of what this task builds.
+   */
+  invariants?: InvariantRegistry
+  /**
+   * The Operation, if any, standing in for each of core's own named step-machine segments
+   * (`CORE_OPS`). Populated once by `Kernel.session()` via `replacementFor`; each owning boundary in
+   * gate/inference/tools dispatches its typed input/output through this table. Keeping the map on the
+   * session makes replacement ownership immutable for the life of a writer lease.
+   */
+  segments?: Partial<{ [K in CoreOpName]: ReplacementOperation<K> | undefined }>
+  /** Shared Kernel coordination port for safe reconciliation boundaries. */
+  quiet?: QuietGate
+  /** Root-session coordination identity; descendants inherit their parent's group. */
+  quietGroup?: string
+}
+
+export type QuietGate = {
+  enter(groupKey: string): Promise<void> | void
+  leave(groupKey: string): void
+  yieldPoint(kind: 'step' | 'turn', groupKey: string): Promise<void>
+}
+
+/** What one turn holds in memory. It is lost on a kill; everything durable is on the ledger. */
+export type TurnMemory = {
+  budgetAdmission?: { step: number; cap: number | null; creditsUsed: number }
+  snapshot: RegistrySnapshot
+  /** Context-hook output is frozen for identical assembly inputs within this turn. */
+  prefix?: {
+    key: string
+    hooks: Pick<HookPort, 'context'>
+    sections: PromptSection[]
+    additionalContext: string
+    untrustedContext: string
+  }
+  /** Memory providers may acknowledge file changes when taking this snapshot. */
+  memoryPrompt?: {
+    provider: NonNullable<SessionMemoryDeps['memory']>
+    value: import('@agnes/extension-api').MemorySnapshot | undefined
+    diagnosedRevision?: string
+  }
+  /** A null result means this turn already tried the Host-owned Skill preloader. */
+  preload?: RuntimePromptPreload | null
+  nonce: string
+  /** Prefix of the most recent primary request after all request hooks have run. */
+  lastPrefix?: Pick<MintedRequestBody, 'sections' | 'tools' | 'model' | 'samplingParams'> & {
+    memoryRevision?: string
+  }
+  lastHeader: RequestHeaderData | null
+  lastHeaderSeq: Seq | null
+  ordinal: number
+  ledgerFailed: boolean
+  compactionRequested: string | null | false
+  hardBudgetCap?: number
+  budgetCap?: number
+  maxStepsCap?: number
+  /** Extension rows counted toward this turn's quota so far, through `countedTo`. */
+  extEvents?: { triggerSeq: Seq; countedTo: Seq; count: number }
+}
+
+const DEFAULT_TIMERS: Timers = {
+  setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimeout: (h) => globalThis.clearTimeout(h as number),
+}
+
+export class SessionImpl {
+  /** Identity comes from the Host binding; standalone Core uses its fixed session root. */
+  readonly workspaceRoot: string
+
+  readonly decisions: DecisionCommands
+  readonly d: SessionDeps
+  readonly loop: LoopSelection
+  loopEdge = 0
+  readonly controls = new SessionControls(this)
+  private loopDriver!: LoopDriver
+  private loopContext?: LoopContext
+  private loopChildren?: LoopChildren
+  private fallbackHooks: HookPort
+  private readonly fallbackResources: ResourceRegistry
+  compaction: CompactionPort
+  preset: PresetView
+  get yolo(): boolean {
+    // A declaring role follows the parent's full access for tool gates only; its sandbox and process
+    // ceilings stay those of a role, so it never reads as a full-access session.
+    return !this.closing && !this.roleAuthority && this.permissionContext.policy === 'full-access'
+  }
+  turn: TurnMemory | null = null
+  // run/step/resume calls in progress, and the resume they wait behind. `turn` and `op()` cannot say
+  // this: both are set while a crashed turn waits to be continued, with nothing running.
+  private activeOps = 0
+  /** Live activity only; a recoverable persisted turn does not count as running. */
+  get isRunning(): boolean {
+    return this.activeOps > 0
+  }
+  private readonly activeWork = new Set<Promise<unknown>>()
+  private retirementClaimed = false
+  /** Reserves idle admission until its terminal CAS commits or loses; invoked under the writer gate. */
+  claimIdleRetirement(): (() => void) | undefined {
+    if (!idleChildReady(this, this.activeWork.size > 0)) return
+    this.retirementClaimed = true
+    return () => {
+      this.retirementClaimed = false
+    }
+  }
+  private readonly effectReceipts = new FailureReceipts()
+  loopScope = new LoopScope()
+  private resuming: Promise<unknown> | undefined
+  private running: Promise<TurnOutcome> | undefined
+  // The error the last turn/end row carried, for run() to hand back with its outcome. Phases report
+  // only a reason; the row is the one place the failure is written, so this repeats it verbatim.
+  committedTurnReason: TurnEndReason | undefined
+  private turnEndError: { code: string; message: string } | undefined
+  readonly effects: EffectRuntime
+  private readonly executePermits = new ExecutePermitRegistry()
+  private readonly executePermitOwner = Object.freeze({})
+  private readonly nestedToolScheduler = new NestedToolScheduler()
+  private childTraceProjection: ReturnType<typeof createChildTraceProjection>
+  private readonly historyCuts = new HistoryCutCache()
+  private projectionTail: Promise<void> = Promise.resolve()
+  /**
+   * The grants an approver gave for the whole session rather than for one call. It lives on the
+   * session, not on the turn: a grant rebuilt by `freshTurn` is an allowed-turn grant wearing an
+   * allowed-session name, and every later turn would ask the human the same question again.
+   * A fresh instance rebuilds validated session grants from approval and call records before use.
+   */
+  readonly sessionAllows = new Set<string>()
+  /** Scopes (`shell:prefix:[…]`) of the command-prefix grants among `sessionAllows`. */
+  readonly sessionPrefixScopes = new Set<string>()
+  readonly preview = new PreviewHub()
+  /** Wrapping memo is optional; the durable header epochs determine historical envelope ids. */
+  readonly envelopeCache: EnvelopeCache = createEnvelopeCache()
+  readonly envelopeEpochs: EnvelopeEpochs = []
+  private envelopeEpochsReady: Promise<void> | undefined
+  async ensureEnvelopeEpochs(): Promise<void> {
+    if (!this.envelopeEpochsReady) {
+      this.envelopeEpochsReady = (async () => {
+        if (this.lastSeq < 1) return
+        for await (const page of scanPages((query) => this.d.log.scan(query), {
+          fromSeq: 1,
+          toSeq: this.lastSeq,
+          type: 'request/header',
+          lane: this.lane,
+        })) {
+          for (const row of page) {
+            const nonce = (row.data as { envelopeNonce?: unknown }).envelopeNonce
+            if (typeof nonce !== 'string')
+              throw new CoreError('E_RELATION', 'request header lacks envelope nonce')
+            recordHeader(this.envelopeEpochs, row.seq, nonce)
+          }
+        }
+      })()
+    }
+    await this.envelopeEpochsReady
+  }
+  envelopeNonceFor(nodeSeq: number): string | undefined {
+    return nonceFor(this.envelopeEpochs, nodeSeq)
+  }
+  recordEnvelopeHeader(headerSeq: number, nonce: string): void {
+    recordHeader(this.envelopeEpochs, headerSeq, nonce)
+  }
+  private grantsRestored = false
+  private async restoreGrants(): Promise<void> {
+    if (this.grantsRestored) return
+    await restoreSessionGrants(this)
+    this.grantsRestored = true
+  }
+  private lock: Promise<void> = Promise.resolve()
+  /**
+   * The cancellation scope of the work in flight, which is the scope of one `run()`. `run()`
+   * replaces it, because "stop this turn" and "this session is over" are different statements and
+   * only the second is permanent: one controller serving both is aborted by a single Ctrl-C and
+   * then reports `aborted` to every phase of every later run, so the session goes on accepting
+   * prompts it can never answer. Replacing it loses no cancellation — `abort()` records the request
+   * on the counter before it pulls the signal, and `step()` ends a turn marked cancelled whichever
+   * controller is current.
+   */
+  // A Stop received after run admission survives replacement of the old controller.
+  private abortRevision = 0
+  private activeAborts = 0
+  get contextAbortRevision() {
+    return this.abortRevision
+  }
+  private revokeRunAuthority() {
+    this.abortRevision++
+    this.contextWriter.revoke()
+    computerFrames(this).reset()
+    this.listeners.cancelled.emit()
+  }
+  abortRun(reason?: unknown) {
+    this.revokeRunAuthority()
+    this.ac.abort(reason)
+  }
+  readonly admissionListeners = new Set<() => void>()
+  latestAdmissionSeq = 0
+  catchUpSummaryReceipts?: (requireRecovery?: boolean) => Promise<void>
+  admissionHistoryReady?: Promise<void>
+  restoringAdmissions = false
+  admittedInputStamp = 0
+  readonly contextWriter = new SessionCompactionWriter(this)
+  ac = new AbortController()
+  /** `close()` is final, so a closed session must not be handed a fresh signal by the next `run()`. */
+  private closing = false
+
+  get closingOrClosed(): boolean {
+    return this.closing || this.retirementClaimed
+  }
+
+  private readonly authorization: SessionPermissionAuthority
+  get permissionContext(): import('@agnes/protocol').PermissionContext {
+    const context = this.authorization.context(this.key, this.preset.permission ?? '')
+    return this.roleAuthority && !this.closing ? rolePermissionContext(this.roleAuthority, context) : context
+  }
+  onPermissionChange(listener: () => void): () => void {
+    return this.authorization.subscribe(listener)
+  }
+  onBeforePermissionChange(listener: () => Promise<void>): () => void {
+    return this.authorization.beforeChange(listener)
+  }
+  preparePermissionRevocation(): Promise<void> {
+    computerFrames(this).reset()
+    return this.authorization.prepare()
+  }
+  revokeAutomaticPermissions(): Promise<void> {
+    const revocation = this.preparePermissionRevocation()
+    this.authorization.revoke()
+    return revocation
+  }
+
+  /** The live parent permission is bound to; `false` until the first binding, which happens at open. */
+  private permissionParent: SessionImpl | undefined | false = false
+
+  /** The first binding happens before readers attach; only a later rebind needs a projection notice. */
+  inheritAutomaticPermissions(parent: SessionImpl | undefined): Promise<void> {
+    const revocation = this.preparePermissionRevocation()
+    const rebound = this.permissionParent !== false && this.permissionParent !== parent
+    this.permissionParent = parent
+    this.authorization.inherit(
+      parent ? () => parent.permissionContext : undefined,
+      parent
+        ? (listener) =>
+            parent.onPermissionChange(() => {
+              listener()
+              invalidatePermissionProjection(this)
+            })
+        : undefined,
+      parent ? (listener) => parent.onBeforePermissionChange(listener) : undefined,
+    )
+    if (rebound) invalidatePermissionProjection(this)
+    return revocation
+  }
+
+  constructor(deps: SessionDeps) {
+    if (
+      deps.contextPipeline &&
+      canonicalJson(deps.contextPipeline) !==
+        canonicalJson(deps.log.contextIdentity?.metadata.contextPipeline ?? DEFAULT_CONTEXT_PIPELINE_PINS)
+    )
+      throw new CoreError('E_FORMAT', 'context pipeline differs from the ledger pins')
+    const ceiling = deps.scopedPermission ? deps.preset.permission : undefined
+    const authorization = new SessionPermissionAuthority(deps.actor, ceiling)
+    this.authorization = authorization
+    deps = {
+      ...deps,
+      ...(deps.log.contextIdentity || deps.resolveAuthSnapshot
+        ? {
+            provider: contextProvider(
+              deps.provider,
+              this.envelopeCache,
+              () => bindPrimaryResend(this),
+              () => this.catchUpSummaryReceipts?.(),
+            ),
+          }
+        : {}),
+      get actor() {
+        return authorization.actor
+      },
+    }
+    this.d = deps
+    if (deps.log.contextIdentity) this.onClosed(observeInputAdmission(this))
+    const detach = deps.onHistoryAuthorizationChanged?.(() => {
+      invalidateContext(this.envelopeCache)
+      this.historyCuts.authorizationChanged()
+    })
+    if (detach) this.onClosed(detach)
+    const session = this
+    this.decisions = new DecisionCommands({
+      key: deps.log.key,
+      // Re-evaluate the active trigger after input claims and crash recovery.
+      unattendedRefuse: () => turnRefusesApproval(session.turn),
+      get lane() {
+        return session.lane
+      },
+      get lastSeq() {
+        return session.lastSeq
+      },
+      get closed() {
+        return session.closingOrClosed || deps.log.isClosed
+      },
+      get cancelled() {
+        return session.op()?.control.status === 'cancel_requested' || childLifecycleRevoked(session)
+      },
+      get actor() {
+        return session.authorization.actor
+      },
+      get permissionContext() {
+        return session.permissionContext
+      },
+      get delegatedToolApprovals() {
+        return session.roleAuthority?.humanApprovals !== false
+      },
+      get refuseApprovals() {
+        return session.d.roleDelegation !== undefined
+      },
+      get refuseUnanswered() {
+        return refusesUnanswered(session)
+      },
+      get delegatedFullAccess() {
+        return session.d.roleDelegation?.delegatedFullAccess === true
+      },
+      get ttlMs() {
+        return session.preset.approval.pendingTtlMs
+      },
+      ...(deps.timers ? { timers: deps.timers } : {}),
+      log: deps.log,
+      beforeAttestation: () => deps.log.fullVerified(),
+      historyVerified: () => deps.log.historyVerified,
+      readDecisions: () => session.state.registers.decisionStates,
+      clock: () => deps.clock(),
+      id: () => deps.ids.ulid(),
+      transact: (work) => session.locked(work),
+      event: (value) => session.ev('decision/state', value, { register: 'decision/state' }),
+    })
+    this.workspaceRoot = deps.workspaceIdentity?.canonicalRoot ?? deps.cwd
+    this.loopEvents = deps.loopEvents ?? new LoopEventRegistry()
+    this.toolRuntimes = deps.toolRuntimes ?? new ToolRuntimeRegistry()
+    this.toolPolicies = deps.toolPolicies ?? new ToolPolicyRegistry()
+    this.loop = Object.freeze({
+      id: deps.loopFactory.id,
+      version: deps.loopFactory.version,
+    })
+    this.fallbackHooks = deps.hooks ?? noopHooks
+    this.fallbackResources = deps.resources ?? new ResourceRegistry()
+    this.compaction = deps.compaction ?? noCompaction
+    this.preset = structuredClone(deps.preset)
+    this.effects = new EffectRuntime({
+      ev: (type, data) => this.ev(type, data),
+      clock: deps.clock,
+      effectId: () => deps.ids.effectId(),
+    })
+  }
+
+  loopDecisionSource(): DecisionSource {
+    const scope = this.loopScope
+    return this.decisions.bindSource({
+      owner: this.loop.id,
+      sourcePackage: this.d.loopSourcePackage ?? this.loop.id,
+      packageVersion: this.loop.version,
+      operationId: `loop:${this.loop.id}`,
+      alive: () => {
+        scope.assertAlive()
+        if (this.closingOrClosed) throw new CoreError('E_CLOSED', 'Session closed')
+      },
+    })
+  }
+
+  /** Resolve the published hook port at the call boundary; assignment only updates legacy fallback. */
+  get hooks(): HookPort {
+    return this.d.currentRuntime?.current(this.key)?.hooks ?? this.fallbackHooks
+  }
+
+  set hooks(hooks: HookPort) {
+    this.fallbackHooks = hooks
+  }
+
+  get roleAuthority() {
+    return this.d.roleDelegation ? roleAuthority(this.d.roleDelegation) : undefined
+  }
+
+  /** Current tool registry used only when taking a new lookup/snapshot. */
+  currentTools(): ToolRegistry {
+    const tools = this.d.currentRuntime?.current(this.key)?.tools ?? this.d.registry
+    const allow = this.roleAuthority?.tools.ids ?? this.preset.tools.allow
+    let view = tools
+    if (allow !== undefined) {
+      // One view per registry and list, so repeated lookups in a turn share it.
+      if (this.allowedTools?.source !== tools || this.allowedTools.allow !== allow)
+        this.allowedTools = { source: tools, allow, view: new ToolRegistryView(tools, allow, allow) }
+      view = this.allowedTools.view
+    }
+    if (this.toolFilter === NO_TOOL_FILTER) return view
+    // The session filter sits on top of preset and profile, so it can only take tools away.
+    if (this.filteredView?.source !== view || this.filteredView.filter !== this.toolFilter)
+      this.filteredView = {
+        source: view,
+        filter: this.toolFilter,
+        view: filteredTools(view, () => this.toolFilter),
+      }
+    return this.filteredView.view
+  }
+  private allowedTools?: { source: ToolRegistry; allow: readonly string[]; view: ToolRegistry }
+  private filteredView?: { source: ToolRegistry; filter: SessionToolFilter; view: ToolRegistry }
+  /** Narrowed only by `setToolFilter`, and rebuilt from the ledger on open. Never widened. */
+  toolFilter: SessionToolFilter = NO_TOOL_FILTER
+  setToolFilter(request: unknown): Promise<{ seq: Seq; filter: SessionToolFilter }> {
+    return this.listeners.settings.after(setToolFilter(this, request))
+  }
+
+  /** Read-only catalog from the same model filtering and authorized discovery as this session. */
+  toolCatalog(): import('@agnes/protocol').SessionToolsResult {
+    return sessionToolCatalog(this)
+  }
+
+  /** Current resource registry used by lifecycle discovery and Host adapters. */
+  currentResources(): ResourceRegistry {
+    return this.d.currentRuntime?.current(this.key)?.resources ?? this.fallbackResources
+  }
+
+  /** Current Host-private preloader, resolved immediately before request assembly. */
+  currentRuntimePromptPreloader(): RuntimePromptPreloader | undefined {
+    if (!this.d.currentRuntime) return this.d.runtimePromptPreloader
+    const runtime = this.d.currentRuntime.current(this.key)
+    return runtime ? runtime.runtimePromptPreloader : this.d.runtimePromptPreloader
+  }
+
+  /** A system row on this session's lane, which is the shape of nearly everything core writes. */
+  ev(type: string, data: unknown, extra: Partial<EventInput> = {}): EventInput {
+    return sysEvent({ actor: this.d.actor, lane: this.lane }, type, data, {
+      ...executionSource(this, type),
+      ...extra,
+    })
+  }
+
+  get key(): string {
+    return this.d.log.key
+  }
+  get writerRunId(): string {
+    return this.d.log.writerRunId
+  }
+  get lastSeq(): Seq {
+    return this.d.log.lastSeq
+  }
+  /** Every committed batch, in commit order, as it is committed. */
+  onAppended = (fn: (events: Event[]) => void): (() => void) => this.d.log.observeCommitted('*', fn)
+  /** Streamed model text as it arrives. It is never a ledger row and carries no seq. */
+  readonly onPreview = (fn: (p: PreviewDelta) => void): (() => void) => this.preview.on(fn)
+  private readonly listeners = {
+    closed: new Listeners(),
+    settings: new Listeners(),
+    cancelled: new Listeners(),
+    runSettled: new Listeners(),
+  }
+  /** Called once when `close()` finishes, whether it succeeded or failed. */
+  readonly onClosed = this.listeners.closed.on
+  /** Explicit cancellation and close, independent of the replaceable foreground turn controller. */
+  readonly onCancelled = this.listeners.cancelled.on
+  readonly onRunSettled = this.listeners.runSettled.on
+  /** Called after `setModel`, `setToolFilter` or `setPreset` resolves; never when one rejects. */
+  readonly onSettingsChanged = this.listeners.settings.on
+  /** The text every inference still in flight has streamed so far. */
+  readonly previewSnapshot = (): PreviewSnapshot[] => this.preview.snapshot()
+  /** Called once if this session's log seals itself; see SessionLogImpl.onFault. */
+  readonly onFault = (fn: (e: CoreError) => void): (() => void) => this.d.log.onFault(fn)
+  get lane(): string {
+    return this.d.lane
+  }
+  get generationDepth(): number {
+    const start = this.state.session as { delegation?: { generationDepth?: number } } | null
+    return start?.delegation?.generationDepth ?? 0
+  }
+  get state() {
+    return this.d.tracker.state
+  }
+
+  readonly inferenceFailureSettlements = new Map<string, InferenceFailureSettlement>()
+  readonly loopEvents: CoreLoopEventRegistry
+  private readonly toolRuntimes: ToolRuntimeRegistryPort
+  private readonly toolPolicies: ToolPolicyRegistryPort
+  private readonly runtimeInstances: CachedToolRuntime[] = []
+
+  async toolRuntime(): Promise<ToolRuntime> {
+    const provider = this.toolRuntimes.resolve(this.preset.tools.runtime ?? 'default')
+    return sessionToolRuntime(
+      this.runtimeInstances,
+      provider,
+      this.preset.tools.maxParallel,
+      this.preset.maxFanOut,
+      this.ac.signal,
+    )
+  }
+  private readonly commandFloor = sessionFloor(this)
+  /** The selected policy inside this session's effective command and captured role floors. */
+  toolPolicy(selection?: string) {
+    return effectiveToolPolicy(this, this.toolPolicies, this.commandFloor, selection)
+  }
+
+  loopChildrenPort(): import('@agnes/extension-api').ChildAgentSessionService | undefined {
+    if (!this.d.bindLoopChildren && !this.d.loopChildren) return undefined
+    this.loopChildren ??= new LoopChildren(this)
+    return this.loopChildren.port
+  }
+
+  private initialModelSettingsRestored = false
+
+  private async initializeLoop(resumed = false): Promise<void> {
+    if (this.loopDriver) return
+    const done = this.beginLoopOperation()
+    try {
+      if (resumed) await assertRetiredReviewSettled(this)
+      this.toolPolicy()
+      await this.toolRuntime()
+      const factory = this.d.loopFactory
+      const ctx = await createLoopContext(this, resumed)
+      this.loopContext = ctx
+      const checkpoint =
+        ctx.checkpoints.read() ??
+        (resumed && factory.checkpointMode === 'ledger' ? factory.codec.encode(null) : null)
+      if (resumed && !checkpoint) throw new Error('Pinned loop checkpoint is missing')
+      if (checkpoint) factory.codec.decode(checkpoint)
+      const signal = this.ac.signal
+      signal.throwIfAborted()
+      const driver = await (resumed && checkpoint
+        ? factory.resume(ctx, checkpoint, signal)
+        : factory.create(ctx, signal))
+      if (
+        !driver ||
+        ['step', 'cancel', 'dispose', 'checkpoint'].some(
+          (key) => typeof driver[key as keyof LoopDriver] !== 'function',
+        )
+      ) {
+        if (typeof driver?.dispose === 'function') await driver.dispose()
+        throw new ProviderError('E_PROVIDER_INVALID', 'Loop factory returned an invalid driver', {
+          kind: 'loop',
+          provider: factory.id,
+          operation: resumed ? 'resume' : 'create',
+        })
+      }
+      if (signal.aborted) {
+        try {
+          await driver.cancel()
+        } finally {
+          await driver.dispose()
+        }
+        signal.throwIfAborted()
+      }
+      this.loopDriver = driver
+      if (!resumed && factory.checkpointMode !== 'ledger')
+        await ctx.checkpoints.write(this.loopDriver.checkpoint())
+    } finally {
+      done()
+    }
+  }
+
+  /** Assembly from pinned configuration for owner previews; captures retain actual request content. */
+  async systemPromptPreview(): Promise<import('@agnes/protocol').SystemPromptSnapshot> {
+    const ctx = this.operationContext()
+    const merged = mergeContributions(
+      this.d.operations
+        .filter((op) => op.contribute)
+        .map((op) => ({
+          op: op.name,
+          ...op.contribute!(ctx),
+        })),
+      ctx.snapshot,
+    )
+    const sections = [
+      UNTRUSTED_RULE_SECTION,
+      ...composeSystemPrompt(this.d.systemPrompt, merged.sections).map((section) => ({
+        ...section,
+        text: sanitize(section.text),
+        id: sanitize(section.id),
+        source: sanitize(section.source),
+      })),
+    ]
+    return {
+      config: structuredClone(this.d.systemPrompt?.config ?? {}),
+      effect: 'new-sessions',
+      sections,
+      hash: sha256Hex(sections.map((section) => section.text).join('\n\n')),
+      preview: 'session-assembled',
+    }
+  }
+
+  /** Idempotent: a reopened ledger already carries its session/start and must not gain a second. */
+  async start(): Promise<void> {
+    assertCurrentDomainDecisions(this)
+    if (this.state.session) {
+      const pinned = this.state.session.loop ?? LEGACY_LOOP
+      if (pinned.id !== this.loop.id || pinned.version !== this.loop.version)
+        throw new Error('Session loop does not match its persisted identity')
+      if (!this.initialModelSettingsRestored)
+        this.restoreInitialModelSettings(this.state.session.modelSettings)
+      await assertParkedRecoveryCompatible(this)
+      await recoverModelReservations(this)
+      scheduleReceiptReplay(this)
+      await recoverResultImages(this)
+      await this.restoreYolo()
+      await this.restoreGrants()
+      if (this.d.log.contextIdentity?.metadata.contextPipeline.summary === 'structured-async')
+        await releaseAbandonedTakeover(this)
+      await this.initializeLoop(this.d.loopResume ?? true)
+      return
+    }
+    const modelSettings: NonNullable<SessionStart['modelSettings']> = []
+    let records: ModelRecord[] = []
+    try {
+      records = this.d.provider.models()
+    } catch {
+      // Match resolveModel's fallback when a provider cannot publish its catalogue.
+    }
+    for (const slot of Object.keys(this.preset.model.route)) {
+      const target = resolveModel(this, slot)
+      const record = records.find((m) => m.route === target.route && m.id === target.model)
+      if (!record) continue
+      const thinking = this.preset.model.thinking[slot] ?? record.defaultSettings?.thinking
+      const contextWindow = this.preset.model.contextWindow?.[slot] ?? record.defaultSettings?.contextWindow
+      modelSettings.push({
+        slot,
+        ...target,
+        settings: {
+          ...(thinking === undefined ? {} : { thinking }),
+          ...(contextWindow === undefined ? {} : { contextWindow }),
+        },
+      })
+    }
+    await this.d.log.append([
+      // The one row that carries no lane: a session opens once, not once per lane.
+      {
+        type: 'session/start',
+        origin: 'system',
+        trust: 'trusted',
+        actor: this.d.actor,
+        data: {
+          key: this.key,
+          ...(this.d.systemPrompt
+            ? {
+                systemPrompt: {
+                  config: structuredClone(this.d.systemPrompt.config),
+                  provider: {
+                    id: this.d.systemPrompt.provider.id,
+                    version: this.d.systemPrompt.provider.version,
+                  },
+                  hash: (await this.systemPromptPreview()).hash,
+                },
+              }
+            : {}),
+          loop: { ...this.loop },
+          resolvedProfileHash: this.d.resolvedProfileHash,
+          ...(this.d.resolvedPresetHash ? { resolvedPresetHash: this.d.resolvedPresetHash } : {}),
+          preset: this.preset.name,
+          ...(this.preset.permission ? { permission: this.preset.permission } : {}),
+          agnesVersion: this.d.agnesVersion ?? '0.0.0',
+          ...(modelSettings.length ? { modelSettings } : {}),
+          ...(this.d.imported ? { imported: this.d.imported } : {}),
+          ...(this.d.delegation ? { delegation: this.d.delegation } : {}),
+        },
+      },
+    ])
+    scheduleReceiptReplay(this)
+    this.restoreInitialModelSettings(modelSettings)
+    await this.initializeLoop()
+  }
+
+  private restoreInitialModelSettings(models: SessionStart['modelSettings']): void {
+    this.initialModelSettingsRestored = true
+    if (!models) return
+    const model = {
+      ...this.preset.model,
+      route: { ...this.preset.model.route },
+      id: { ...this.preset.model.id },
+      thinking: { ...this.preset.model.thinking },
+      contextWindow: { ...this.preset.model.contextWindow },
+    }
+    // Absence is part of the initial auxiliary selection, not permission to adopt new defaults.
+    for (const slot of ['fast', 'verifier']) {
+      delete model.route[slot]
+      delete model.id[slot]
+      delete model.thinking[slot]
+      delete model.contextWindow[slot]
+    }
+    for (const selection of models) {
+      const slot = selection.slot
+      model.route[slot] = selection.route
+      model.id[slot] = selection.model
+      model.thinking[slot] = selection.settings.thinking
+      model.contextWindow[slot] = selection.settings.contextWindow
+    }
+    this.preset = { ...this.preset, model }
+    this.d.runtime.preset = this.preset
+  }
+
+  /**
+   * Rebuild the approval bypass only from the latest complete, owner-bound switch. Legacy and
+   * malformed rows deliberately mean disabled: walking back to an older `true` row would turn a
+   * corrupt or partially migrated revocation into an authorization grant.
+   */
+  private async restoreYolo(): Promise<void> {
+    try {
+      const [row] = await this.d.log.scan({ type: 'x/core/yolo-switch', order: 'desc', limit: 1 })
+      this.authorization.restore(row, {
+        key: this.key,
+        lane: this.lane,
+        profileHash: this.d.resolvedProfileHash,
+        owner: this.d.actor,
+      })
+    } catch {
+      this.authorization.select(false, this.d.actor)
+    }
+  }
+
+  op(): OpStateObj | null {
+    return currentOp(this.d.log, this.lane)
+  }
+  opSeq(): Seq | null {
+    return this.d.log.registerRow('op.state', this.lane)?.seq ?? null
+  }
+
+  /**
+   * Whether untrusted content has reached the turn currently open on this lane, read from the fold
+   * rather than from the program counter. The counter carries a copy, and a copy is written one
+   * transaction behind the row that taints — reading the copy at the moment an approval is decided
+   * therefore fails open exactly once per turn, which is the once that matters.
+   *
+   * False outside an open turn: the fold keeps the last turn's answer after `turn/end`, and a turn
+   * that has finished cannot taint the next one.
+   */
+  laneTaint(): boolean {
+    return this.state.openTurn.has(this.lane) && this.state.taint.get(this.lane) === true
+  }
+
+  /** Serializes work against every other writer on this session, transitions and inbox alike. */
+  appendExtensionEvent(type: string, data: unknown, meta: ToolSource, sourceSeq?: number): Promise<Seq> {
+    const event = prepareExtensionEvent(type, data, meta)
+    return this.locked(() => appendExtensionEvent(this, event, sourceSeq === undefined ? {} : { sourceSeq }))
+  }
+
+  /**
+   * Not `private`: `setModel` lives in `reentry.ts` as a standalone function (the same
+   * shape `setPreset` already takes), not as a method on this class, so it needs this lock from
+   * outside the class body. Still excluded from `index.ts`'s public export surface.
+   */
+  locked<T>(fn: () => Promise<T>): Promise<T> {
+    const p = this.lock.then(fn, fn)
+    this.lock = quietly(p)
+    return p
+  }
+
+  /**
+   * A phase edge: the work of the phase and the new program counter land in one append, guarded by
+   * a compare-and-set on the op.state cell the phase was read from. Two writers cannot both advance
+   * from the same phase, and a crash between them is impossible because there is no between.
+   *
+   * An event factory runs inside the commit lock with the batch start sequence, so related
+   * evidence and inbox changes can be built without racing an enqueue.
+   *
+   * The CAS seq is captured **before** the queue, not inside it: read inside, it names whatever the
+   * cell holds once the lock is free, so a transition built on a phase another transition has
+   * already superseded would be written with a fresh, matching seq and would succeed. Read outside,
+   * it names the cell the caller actually computed `next` from, and an in-process lost update is
+   * refused with `E_CAS` the same way an out-of-process one is.
+   *
+   * A caller that cannot compute `next` up front — a member of a concurrent batch, which must
+   * derive its patch from whatever the lock holder finds — passes a function instead. That form is
+   * checked against the cell it reads inside the lock, because that is the cell it read. Its second
+   * argument is the sequence number the first row of this batch will be committed at, which is what
+   * the two sites that used to predict their own seqs need and could not safely guess outside.
+   */
+  transition(
+    events: EventInput[] | ((nextSeq: Seq) => EventInput[]),
+    next: OpStateObj | null | ((cur: OpStateObj | null, nextSeq: Seq) => OpStateObj | null),
+    opts: Pick<
+      AppendOptions,
+      | 'refineCaller'
+      | 'beforeCommit'
+      | 'commitCheck'
+      | 'contextAuthority'
+      | 'beforeFullVerify'
+      | 'reminderSignal'
+      | 'batchParents'
+    > = {},
+  ): Promise<Seq[]> {
+    const expected = this.opSeq()
+    const step: ChainStep = {
+      events: typeof events === 'function' ? [] : events,
+      next: (cur, nextSeq) => {
+        if (typeof events === 'function') step.events.push(...events(nextSeq))
+        return typeof next === 'function' ? next(cur, nextSeq) : next
+      },
+    }
+    // No extra promise hop: the caller resumes on the same tick it always has.
+    return this.commitChain([step], typeof next === 'function' ? undefined : expected, opts, (seqs) => seqs)
+  }
+
+  /**
+   * Several phase edges committed as one append: each step's `next` is computed under the lock from
+   * the value the step before it produced, the rows of every step are committed together, and only
+   * the last step's value is written to the cell. The values in between exist only inside the lock,
+   * so a caller may chain steps only when nothing outside the process happens between them. Checked
+   * like the function form of `transition`. Returns the seqs of each step's own rows; the op-mark a
+   * chain with no rows at all writes belongs to its last step.
+   */
+  transitionChain(
+    steps: ChainStep[],
+    opts: {
+      contextAuthority?: object
+      reminderSignal?: AbortSignal
+      refineCaller?: boolean
+      beforeCommit?: () => void | Promise<void>
+      commitCheck?: () => void
+    } = {},
+  ): Promise<Seq[][]> {
+    return this.commitChain(steps, undefined, opts, (seqs) => {
+      let at = 0
+      return steps.map((step, index) => {
+        const from = at
+        at += step.events.length
+        return index === steps.length - 1 ? seqs.slice(from) : seqs.slice(from, at)
+      })
+    })
+  }
+
+  /** `expected` is the cell seq read before the queue; undefined reads it inside the lock. */
+  private commitChain<T>(
+    steps: ChainStep[],
+    expected: Seq | null | undefined,
+    opts: { refineCaller?: boolean; beforeCommit?: () => void | Promise<void>; commitCheck?: () => void },
+    receipt: (seqs: Seq[]) => T,
+  ): Promise<T> {
+    if (steps.length === 0) throw new CoreError('E_RELATION', 'a transition chain needs at least one step')
+    return this.locked(async () => {
+      const seq = expected === undefined ? this.opSeq() : expected
+      const first = this.op()
+      // Taint is carried onto the counter here rather than at each phase edge: it is derived from
+      // the fold, and only the lock holder knows which rows have been folded into it. It cannot
+      // leak into a turn that has not opened yet, because `laneTaint` reads false while the lane
+      // has no open turn — and acceptInput's `turn/start` is still unwritten at this point. Nothing
+      // is folded between the steps of a chain, so every step reads the same answer.
+      const taint = this.laneTaint()
+      let state = first
+      const rows: EventInput[] = []
+      for (const step of steps) {
+        const computed = step.next(state, (this.lastSeq + 1 + rows.length) as Seq)
+        state = computed && taint ? { ...computed, taint: true } : computed
+        rows.push(...step.events)
+      }
+      // The counter is a register cell committed with the batch. A commit with no row of its own
+      // still writes one, so the head, the cell's seq and the CAS all move on together.
+      if (rows.length === 0) rows.push(opMark(first, state, this.lane, this.d.actor))
+      if (state?.control.status === 'cancel_requested' && first?.control.status !== 'cancel_requested') {
+        if (this.d.log.contextIdentity && !this.activeAborts) this.revokeRunAuthority()
+        rows.push(...this.decisions.stoppedEvents())
+      }
+      if ('contextAuthority' in opts) {
+        numberReceiptRefs(this, rows)
+        bindSummaryRefSelections(rows)
+      }
+      const r = await this.d.log.append(rows, {
+        beforeFullVerify: 'refuse',
+        expectedRegisterSeq: { register: 'op.state', key: this.lane, seq },
+        opState: { lane: this.lane, data: state },
+        ...opts,
+      })
+      computerFrames(this).committed(rows, r.seqs)
+      return receipt(r.seqs)
+    })
+  }
+
+  async endTurn(
+    reason: TurnEndReason,
+    extra: {
+      error?: { code: string; message: string }
+      lastAssistantSeq?: Seq | null
+      sideCallsDrained?: boolean
+      events?: EventInput[] | ((nextSeq: Seq) => EventInput[])
+    } = {},
+  ): Promise<Seq> {
+    const expected = this.opSeq()
+    const turnNumber = this.op()?.meta.turn ?? 0
+    if (!extra.sideCallsDrained) await settleSideCalls(this, expected)
+    // Serialize completion with pause admission; whichever fact commits first wins.
+    const seqs = await this.locked(async () => {
+      if (reason === 'completed' && (await this.controls.paused()))
+        throw new CoreError('E_LANE_BUSY', 'Turn completion is paused', { reason: 'CONTROL_PAUSED' })
+      const controlEnd =
+        reason === 'aborted' || reason === 'interrupted' ? await this.controls.ending() : null
+      if (controlEnd) reason = controlEnd.reason
+      const last = extra.lastAssistantSeq ?? this.op()?.latestAssistantSeq ?? null
+      const events = extra.events
+      const end = this.ev('turn/end', {
+        reason,
+        lastAssistantSeq: last,
+        ...(extra.error ? { error: extra.error } : {}),
+      })
+      const seq = this.lastSeq + 1
+      const rows = (() => {
+        const inbox = this.latest('inbox') as Inbox | undefined
+        // A steer arriving after the final boundary remains pending for the next turn.
+        const carry =
+          reason === 'completed' && inbox?.items.some((item) => item.target === 'next-step')
+            ? [
+                inboxEvent(this.lane, this.d.actor, {
+                  items: inbox.items.map((item) =>
+                    item.target === 'next-step' ? { ...item, target: 'next-turn' as const } : item,
+                  ),
+                }),
+              ]
+            : []
+        return [
+          ...(typeof events === 'function' ? events(seq) : (events ?? [])),
+          ...carry,
+          ...(controlEnd ? [controlEnd.event] : []),
+          end,
+        ]
+      })()
+      rows.splice(rows.length - 1, 0, await turnWaitEvent(this, rows))
+      const result = await this.d.log.append(rows, {
+        expectedRegisterSeq: { register: 'op.state', key: this.lane, seq: expected },
+        opState: { lane: this.lane, data: null },
+        ...turnClock.endTurnCommitCheck(this, reason, turnNumber),
+      })
+      this.committedTurnReason = reason
+      turnClock.releaseTurnClock(this)
+      computerFrames(this).reset()
+      this.turn = null
+      return result.seqs
+    }).catch((error: unknown) => finishStoppedAdmission(this, turnNumber, error))
+    if (!seqs) return this.lastSeq
+    await releaseAbandonedTakeover(this)
+    await notifyCommittedTurnHook(this, { turn: turnNumber, reason, endSeq: seqs[seqs.length - 1] as number })
+    this.turnEndError = extra.error
+    // Between turns: a proposed refinement is applied now, before any queued input opens a turn.
+    if (this.d.refinement) await refinementAfterTurn(this)
+    await notifyLoopTurnEnd(this, { turn: turnNumber, reason })
+    return seqs[seqs.length - 1] as Seq
+  }
+
+  /** Diagnostics are advisory rows: they are ignorable, and a failure to write one is swallowed. */
+  diag(name: CoreDiagName, data: unknown): Promise<unknown> {
+    return this.d.log.append([this.ev(`x/core/${name}`, data, { ignorable: true })]).catch(() => undefined)
+  }
+
+  inspectFirstInput(): Promise<FirstInput | undefined> {
+    return this.locked(() => firstQueuedInput(this))
+  }
+
+  /**
+   * Under the same lock as the phase edges. It is a public entry point a channel adapter calls from
+   * another task, and it appends to a register cell it read a moment earlier: outside the lock, two
+   * enqueues drop one item, and one landing mid-transition shifts the sequence numbers the turn's
+   * anchor and its tool arguments are addressed by.
+   */
+  enqueue(
+    target: 'next-turn' | 'next-step',
+    msg: EnqueueMsg,
+    options: InputAdmissionOptions = {},
+  ): Promise<Seq> {
+    return enqueueInput(this, target, msg, options)
+  }
+
+  /** Withdraw unclaimed input under the same lock as enqueue and delivery. */
+  removeQueuedInput(itemId: string, by: Actor, admissionId: string): Promise<Seq> {
+    return removeQueuedInput(this, itemId, by, admissionId)
+  }
+
+  /** Atomically prioritize existing input and cancel the current turn; wait for its drain before resuming. */
+  async sendQueuedNow(itemId: string, by: Actor, admissionId: string): Promise<Seq> {
+    await this.controls.require('interrupt', by)
+    let draining: Promise<TurnOutcome> | undefined
+    const seq = await this.locked(async () => {
+      const inbox = (this.latest('inbox') as Inbox | undefined) ?? { items: [] }
+      const item = inbox.items.find((item) => item.itemId === itemId)
+      if (!item) {
+        await this.d.log.append([
+          this.controls.fact('interrupt', 'refused', by, {
+            itemId,
+            admissionId,
+            reason: 'QUEUED_INPUT_GONE',
+          }),
+        ])
+        throw new CoreError('E_RELATION', 'queued input is no longer pending', { itemId })
+      }
+      const op = this.op()
+      draining = this.running
+      const written = await this.d.log.append(
+        [
+          inboxEvent(this.lane, this.d.actor, {
+            items: [
+              { ...item, target: 'next-turn' },
+              ...inbox.items.filter((candidate) => candidate.itemId !== itemId),
+            ],
+          }),
+          this.ev('x/core/queued-send-now', { itemId, admissionId }, { ignorable: true }),
+          this.ev(
+            'x/core/pause-state',
+            { paused: false },
+            { actor: by, origin: 'principal', ignorable: true },
+          ),
+          this.controls.fact('interrupt', 'requested', by, { itemId, admissionId }),
+          ...(!op ? [this.controls.fact('interrupt', 'applied', by, { itemId, admissionId })] : []),
+        ],
+        op
+          ? {
+              expectedRegisterSeq: { register: 'op.state', key: this.lane, seq: this.opSeq() },
+              opState: {
+                lane: this.lane,
+                data: withPhase(op, op.phase, {
+                  control: {
+                    status: 'cancel_requested',
+                    requestedAt: new Date(this.d.clock()).toISOString(),
+                    by,
+                  },
+                }),
+              },
+            }
+          : {},
+      )
+      this.controls.interrupting = true
+      this.abortRun()
+      return written.firstSeq
+    })
+    try {
+      await this.settleAbort(by)
+      if (draining) await draining
+      if (!this.op() && (await continueParked(this)) === 'opened') await this.abort(by)
+      // A parked/recovered turn has no run promise; close its cancelled state before the new run.
+      if (this.op()?.control.status === 'cancel_requested')
+        await this.run({ until: 'turn-end', signal: new AbortController().signal })
+      await this.restartLoopDriver()
+      return seq
+    } finally {
+      this.controls.interrupting = false
+    }
+  }
+
+  lastTurnNumber(): number {
+    return this.state.lastTurn.get(this.lane) ?? 0
+  }
+
+  /**
+   * Opens a turn from the first queued prompt. The claim, the message it becomes, the turn and the
+   * program counter are one transaction: any subset of them on the ledger is a state the resume
+   * path cannot read.
+   */
+  async acceptInput(): Promise<boolean> {
+    if (this.op()) return false
+    await this.restoreGrants()
+    return this.locked(async () => {
+      if (this.op()) return false
+      const claimed = claimFrom(this.latest('inbox') as Inbox | undefined, 'next-turn')
+      if (!claimed) return false
+      const { item, rest } = claimed
+      const turn = this.lastTurnNumber() + 1
+      const budget = await inboxBudget(this, item.itemId)
+      const { stepCap, timeLimit } = await inboxTurnCaps(this, item.itemId)
+      const claimedInput = await delivery.claimedInputWithNavigationCard(this, item, this.lane)
+      await this.d.log.append(
+        [
+          inboxEvent(this.lane, this.d.actor, rest),
+          ...claimedInput.preTurn,
+          await linkedTurnStart(this, {
+            turn,
+            trigger: TRIGGER[item.kind ?? 'prompt'],
+            inputTainted: inputTainted(item),
+          }),
+          ...(item.kind === 'steer'
+            ? [this.controls.fact('steer', 'delivered', item.actor, { itemId: item.itemId })]
+            : []),
+          ...turnOverrideEvents(this.d.actor, turn, budget, stepCap, timeLimit),
+          ...claimedInput.postTurnStart,
+        ],
+        {
+          expectedRegisterSeq: { register: 'op.state', key: this.lane, seq: this.opSeq() },
+          opStateAt: (firstSeq) => delivery.claimedTurnState(this, turn, firstSeq),
+        },
+      )
+      this.hooks.resetTurn?.()
+      this.turn = attend(this.freshTurn(), item)
+      if (budget !== undefined) {
+        this.turn.budgetCap = budget.creditsCap
+        if (budget.hard) this.turn.hardBudgetCap = budget.creditsCap
+      }
+      applyTurnCaps(this.turn, stepCap, timeLimit)
+      turnClock.armClaimedDeadline(this)
+      return true
+    })
+  }
+
+  /**
+   * Opens one ledger-bound manual-compaction turn without asking a model to call the compact Tool.
+   * The command marker makes daemon journal recovery exact, while the phase itself is the same
+   * CompactionRunner path used by requested Tool calls, threshold checks and overflow recovery.
+   */
+  async requestCompaction(input: { actor: Actor; admissionId: string; instructions?: string }): Promise<Seq> {
+    if (this.op()) throw new CoreError('E_LANE_BUSY', 'manual compaction requires an idle session')
+    if (!input.admissionId) throw new CoreError('E_ENVELOPE', 'manual compaction admissionId is required')
+    if (input.instructions !== undefined && input.instructions.length > 4096)
+      throw new CoreError('E_ENVELOPE', 'manual compaction instructions are too long')
+    await this.restoreGrants()
+    return openCompactionTurn(this, input)
+  }
+
+  /**
+   * `asOf` is the seq the tool registry is snapshotted at. A resumed turn passes its own start, not
+   * the resume point: a tool registered while the turn was down was never disclosed to the model,
+   * and a turn that can suddenly call one it was never shown is a turn whose request no longer
+   * describes what it may do.
+   */
+  freshTurn(ordinal = 0, asOf: Seq = this.lastSeq): TurnMemory {
+    return {
+      snapshot: roleToolSnapshot(this.currentTools().snapshot(asOf), this.availableRoles, this),
+      nonce: this.d.ids.nonce(),
+      lastHeader: null,
+      lastHeaderSeq: null,
+      ordinal,
+      ledgerFailed: false,
+      compactionRequested: false,
+    }
+  }
+
+  /** Effective request cap for the open turn. Recovery fills the in-memory value from the durable
+   * turn marker; using an open turn before that recovery is refused instead of losing its cap. */
+  turnBudgetCap(): number | null {
+    const op = this.op()
+    if (!op) return this.preset.budget.perRequestCap
+    if (!this.turn) throw new CoreError('E_RELATION', 'open turn budget has not been rehydrated')
+    if (this.turn.hardBudgetCap !== undefined && this.preset.budget.perRequestCap !== null)
+      return Math.min(this.turn.hardBudgetCap, this.preset.budget.perRequestCap)
+    return this.turn.budgetCap ?? this.preset.budget.perRequestCap
+  }
+
+  /**
+   * The one canonical context for a core-segment replacement. Call sites add only their typed
+   * segment input; model selection, disclosure and the turn snapshot stay identical everywhere.
+   */
+  operationContext(owner = 'core/operation'): OpContext {
+    const target = resolveModel(this, 'primary')
+    const computerUseAllowed = this.computerUseAllowed(target)
+    const snapshot = this.turn?.snapshot ?? this.currentTools().snapshot(this.lastSeq)
+    return {
+      decisions: operationDecisionPort(this, owner),
+      session: this,
+      preset: this.preset,
+      state: this.op(),
+      snapshot: toolsForModel(snapshot, computerUseAllowed),
+      signal: this.ac.signal,
+      disclosed: toolNamesForModel(discloseTools(this), snapshot, computerUseAllowed),
+      model: { slot: 'primary', ...target },
+    }
+  }
+
+  userImageAllowed(): boolean {
+    return resolvedModelInput(this.d.provider, resolveModel(this, 'primary')).includes('image')
+  }
+  computerUseAllowed(target = resolveModel(this, 'primary')): boolean {
+    return supportsComputerUse(resolvedModelInput(this.d.provider, target))
+  }
+
+  /** The verdict alone, for callers that have no use for the reason behind it. */
+  async askApproval(request: ApprovalRequest, signal: AbortSignal): Promise<Verdict | Pending> {
+    const answer = await this.askApprovalAnswer(request, signal)
+    return isPending(answer) ? answer : answer.verdict
+  }
+
+  async askApprovalAnswer(request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalAnswer | Pending> {
+    return askApprovalAnswer(this, request, signal)
+  }
+
+  async executeTool(
+    name: string,
+    args: unknown,
+    context: ToolContext,
+    started: { effectId: string; startSeq: Seq },
+    builtin: () => Promise<ToolResult>,
+    dispatch: {
+      executionDomain: ExecutionDomain
+      attempt: ExecuteAttempt
+      authorize?: () => Promise<() => void>
+    },
+  ): Promise<HostDispatchObservation> {
+    // This method is the sole external tool-dispatch choke point. The caller can only reach it with
+    // the sequence returned by the append that durably wrote effect/intent; authority itself stays
+    // process-local and is consumed before either the built-in or a replacement is entered.
+    this.assertToolDispatchAvailable(dispatch.executionDomain)
+    const lifecycle = childLifecycle(this)
+    const runtime = await this.toolRuntime()
+    lifecycle.assertActive()
+    this.loopScope.assertAlive()
+    const authorize = dispatch.authorize
+    let preInvokeDenied = false
+    let hostPort = this.d.hostToolDispatch
+    if (authorize) {
+      try {
+        const check = await authorize()
+        check()
+      } catch {
+        return {
+          phase: 'rejected_before_effect',
+          error: { code: 'E_ENVELOPE', message: 'Tool dispatch authorization changed' },
+        }
+      }
+      if (dispatch.executionDomain !== 'workspace') {
+        const send = this.d.dispatchContextTool
+        if (!send)
+          throw new CoreError('E_ENVELOPE', 'Host tool dispatch requires a physical authorization gate')
+        hostPort = { ...hostPort, dispatch: (input) => send(input, authorize, () => preInvokeDenied) }
+      }
+    }
+    const binding = { ...started, owner: this.executePermitOwner, attempt: dispatch.attempt }
+    const permit = this.executePermits.issue(binding)
+    this.executePermits.consume(permit, binding)
+    return dispatchTool({
+      name,
+      args,
+      context,
+      executionDomain: dispatch.executionDomain,
+      attempt: dispatch.attempt,
+      runtime,
+      concurrencySafe: this.turn?.snapshot.byName.get(name)?.meta.isConcurrencySafe === true,
+      ...(hostPort ? { hostPort } : {}),
+      invoke: async () => {
+        if (authorize) {
+          try {
+            ;(await authorize())()
+          } catch (error) {
+            preInvokeDenied = true
+            throw error
+          }
+        }
+        lifecycle.assertActive()
+        if (dispatch.executionDomain === 'host-native-action' || !this.d.segments?.ToolExecution)
+          return builtin()
+        return runCoreReplacement(
+          this,
+          'ToolExecution',
+          this.operationContext(),
+          { name, args, context },
+          builtin,
+        )
+      },
+    })
+  }
+
+  /** Caller guard: a native action must prove its private port exists before effect/intent. */
+  assertToolDispatchAvailable(executionDomain: ExecutionDomain): void {
+    if (
+      executionDomain === 'host-native-action' &&
+      (this.d.log.contextIdentity || this.d.resolveAuthSnapshot)
+    ) {
+      if (!this.d.dispatchContextTool)
+        throw new CoreError('E_SEAM_MISSING', 'context-authorized Host tool dispatch port')
+    }
+    assertToolDispatchAvailable(executionDomain, this.d.hostToolDispatch)
+  }
+
+  /** Restores only the durable attempt counter; the recovery path owns every replay decision. */
+  restoreToolDispatchAttempt(effectId: string, startSeq: Seq, attempt: ExecuteAttempt): void {
+    this.executePermits.restoreConsumed({ effectId, startSeq, attempt, owner: this.executePermitOwner })
+  }
+
+  runInference(): Promise<StepOutcome> {
+    return runInference(this).finally(() => computerFrames(this).clear())
+  }
+
+  /**
+   * Rebuilds the turn's in-memory state after a kill. The nonce is read back off the last
+   * `request/header` of this turn rather than minted afresh: every untrusted region in the request
+   * embeds it, so a new one changes `derived_hash` and makes a resumed turn look like a different
+   * request than the one it is continuing. Excluding the envelope text from the hash instead would
+   * take the injected content out of the integrity check, which is the thing the hash is for.
+   */
+  async rehydrateTurn(op: OpStateObj): Promise<void> {
+    await this.restoreGrants()
+    await restoreToolDisclosure(this)
+    const { lastRow, last, ordinal } = await rehydratedCallState(this, op)
+    const turn = await attendRecovered(this, op, this.freshTurn(ordinal, op.meta.triggerSeq))
+    const budget = await rehydratedBudget(this, op)
+    if (budget !== undefined) {
+      turn.budgetCap = budget.creditsCap
+      if (budget.hard) turn.hardBudgetCap = budget.creditsCap
+    }
+    await rehydrateTurnCaps(this, op, turn)
+    if (last?.envelopeNonce) {
+      turn.nonce = last.envelopeNonce
+      turn.lastHeader = last
+      turn.lastHeaderSeq = lastRow?.seq ?? null
+    }
+    if (!this.turn) this.hooks.resetTurn?.()
+    this.turn = turn
+  }
+
+  runToolsPhase(): Promise<StepOutcome> {
+    return runToolsPhase(this)
+  }
+
+  /**
+   * Picks up whatever the last process left in flight. It is the first call a fresh writer makes on
+   * a ledger that may not have been closed cleanly, and it is separate from `step()` on purpose:
+   * `step()` advances a turn whose state is sound, and this is what makes it sound again.
+   */
+  resume(o: { mode?: ResumeMode } = {}): Promise<ResumeReport> {
+    if (this.activeOps > 0)
+      return Promise.reject(
+        new CoreError('E_LANE_BUSY', 'the session is running; there is nothing to resume'),
+      )
+    const op = this.op()
+    // Already restored and not running: restoring it again would replace the live turn.
+    if (o.mode !== 'close' && op && this.turn)
+      return Promise.resolve({ state: 'resumed', phase: op.phase.kind, actions: [] })
+    const resuming = this.active(async () => {
+      // Opening settles the maintenance calls a dead process left, whether or not a turn was open,
+      // then the refinement runs they belonged to.
+      await recoverRefinement(this, o.mode)
+      return o.mode !== 'close' && (await this.controls.paused())
+        ? { state: 'resumed' as const, phase: this.op()?.phase.kind ?? 'paused', actions: [] }
+        : resumeSession(this, o)
+    }, false)
+    const settled = quietly(resuming)
+    this.resuming = settled
+    void settled.then(() => {
+      if (this.resuming === settled) this.resuming = undefined
+    })
+    return resuming
+  }
+
+  /**
+   * Counts one run/step/resume in progress for as long as `fn` runs. A run or step waits for a
+   * resume in progress first, and counts while it waits, so no second resume can start before it.
+   */
+  /** Public-port invocation ownership: close waits even when a driver forgets to await a call. */
+  trackEffectReceipt(work: Promise<void>, freeze?: () => void): boolean {
+    return this.effectReceipts.track(work, this.activeWork, freeze)
+  }
+
+  /** Revoke detached producers without waiting on this run itself. */
+  drainFailureReceipts(freezeOnly = false): Promise<void> {
+    return this.effectReceipts.drain(this, freezeOnly)
+  }
+
+  beginLoopOperation(): () => void {
+    this.loopScope.assertAlive()
+    if (this.closingOrClosed) throw new CoreError('E_CLOSED', 'session closed')
+    let done!: () => void
+    const work = new Promise<void>((resolve) => {
+      done = resolve
+    })
+    this.activeWork.add(work)
+    return this.loopScope.own(() => {
+      this.activeWork.delete(work)
+      done()
+    })
+  }
+
+  private active<T>(fn: () => Promise<T>, afterResume = true): Promise<T> {
+    if (this.closingOrClosed) return Promise.reject(new CoreError('E_CLOSED', 'session closed'))
+    this.activeOps++
+    const work = (async () => {
+      while (afterResume && this.resuming) await this.resuming
+      return fn()
+    })()
+    this.activeWork.add(work)
+    return work.finally(() => {
+      this.activeWork.delete(work)
+      this.activeOps--
+    })
+  }
+
+  /** Dispatches on the phase the ledger says the lane is in, and advances it by exactly one edge. */
+  async step(): Promise<LoopStepOutcome> {
+    this.d.log.sealCheck()
+    return this.active(() =>
+      this.d.withModelSnapshot
+        ? this.d.withModelSnapshot(() => this.stepWithModelSnapshot())
+        : this.stepWithModelSnapshot(),
+    )
+  }
+
+  private async stepWithModelSnapshot(): Promise<LoopStepOutcome> {
+    const op = this.op()
+    if (op?.control.status === 'cancel_requested') return publicOutcome(await finishAborted(this))
+    if (await this.controls.boundary()) return { outcome: 'parked', phase: 'paused', reason: 'parked' }
+    if (op && !this.turn) await this.rehydrateTurn(op)
+    this.loopEdge++
+    try {
+      return drivenOutcome(await stepWithinLoopDeadline(this, this.loopDriver), this.op()?.phase.kind)
+    } catch (error) {
+      if (error instanceof CoreError && error.detail?.reason === 'CONTROL_PAUSED')
+        return { outcome: 'parked', phase: 'paused', reason: 'parked' }
+      throw error
+    }
+  }
+
+  async drainCancelledTurn(): Promise<void> {
+    if (this.running) await this.running
+    if (this.op()?.control.status === 'cancel_requested')
+      await this.run({ until: 'turn-end', signal: new AbortController().signal })
+  }
+
+  /** An interrupt ends the old execution scope; construct the pinned driver from its durable checkpoint. */
+  async restartLoopDriver(): Promise<void> {
+    const ctx = this.loopContext
+    if (!ctx) throw new CoreError('E_RELATION', 'Loop context is missing')
+    renewChildLifecycle(this)
+    const fallback =
+      this.d.log.contextIdentity?.metadata.contextPipeline.assembly === 'layered'
+        ? null
+        : (ctx.checkpoints.read() ?? this.loopDriver.checkpoint())
+    await this.loopDriver.dispose()
+    this.ac = new AbortController()
+    disposeLoopContext(ctx)
+    this.decisions.renewScope()
+    this.loopScope = new LoopScope()
+    this.effectReceipts.reset()
+    const fresh = await createLoopContext(this, true)
+    this.loopContext = fresh
+    const checkpoint =
+      fresh.checkpoints.read() ??
+      fallback ??
+      (this.d.loopFactory.checkpointMode === 'ledger' ? this.d.loopFactory.codec.encode(null) : null)
+    if (!checkpoint) throw new CoreError('E_ENVELOPE', 'Pinned loop checkpoint is unavailable.')
+    this.loopDriver = await this.d.loopFactory.resume(fresh, checkpoint, this.ac.signal)
+  }
+
+  /** Runs the configured compaction mechanism or records an unavailable-runner failure. */
+  async runCompaction(): Promise<StepOutcome> {
+    return runCompaction(this)
+  }
+
+  /** Polls external artifact jobs through the default loop operation. */
+  async runDeferred(): Promise<StepOutcome> {
+    return runDeferred(this)
+  }
+
+  /**
+   * Asks for the work in flight to stop, and says who asked. The record lands before the signal so
+   * that a cancellation outlives the controller that delivered it.
+   */
+  abort(by: Actor = this.d.actor, expectedTurn?: number): Promise<AbortResult> {
+    this.revokeRunAuthority()
+    return this.settleAbort(by, expectedTurn)
+  }
+
+  private settleAbort(by: Actor, expectedTurn?: number): Promise<AbortResult> {
+    this.activeAborts++
+    const controller = this.ac
+    return abortSession(this, by, expectedTurn).finally(() => {
+      this.activeAborts--
+      if (this.ac !== controller) return
+      cancelSessionRuntimes(this, [
+        () => this.loopDriver?.cancel(),
+        ...this.runtimeInstances.map((instance) => () => instance.runtime.cancel()),
+      ])
+    })
+  }
+
+  run(opts: { until: 'turn-end' | 'idle'; signal: AbortSignal }): Promise<TurnOutcome> {
+    const abortRevision = this.abortRevision
+    const previous = this.running
+    const work = this.active(async () => {
+      if (previous) {
+        const outcome = await previous
+        // A queued cancellation must not reset the active run's signal or claim its next input.
+        if (opts.signal.aborted) return { reason: 'aborted' as const, lastSeq: this.lastSeq }
+        // Concurrent admissions share a stop/failure boundary; a later explicit run can resume.
+        if (
+          outcome.reason !== 'completed' &&
+          !(outcome.reason === 'parked' && this.op() && !(await this.controls.paused()))
+        )
+          return outcome
+      }
+      if (!opts.signal.aborted && this.abortRevision === abortRevision) {
+        renewChildLifecycle(this)
+        await this.d.children.recover?.()
+      }
+      this.availableRoles = (await this.d.childRoles?.list(this).catch(() => [])) ?? []
+      return this.runTurns(opts, abortRevision)
+    })
+    this.running = work
+    return work.finally(() => {
+      if (this.running === work) {
+        this.running = undefined
+        this.listeners.runSettled.emit()
+      }
+    })
+  }
+
+  private turnOutcome(reason: TurnEndReason): TurnOutcome {
+    return {
+      reason: this.turnEndError?.code === 'TIMEOUT' && this.ac.signal.aborted ? 'aborted' : reason,
+      lastSeq: this.lastSeq,
+      ...(this.turnEndError ? { error: this.turnEndError } : {}),
+    }
+  }
+
+  private availableRoles: readonly import('@agnes/extension-api').ChildRole[] = []
+
+  private async runTurns(opts: RunOptions, abortRevision: number) {
+    // Fresh work gets a fresh scope, unless the session is closed, in which case there is no work.
+    if (!this.closing) {
+      // A run already overtaken by Stop only drains its cancelled turn; it admits no fresh scope.
+      if (this.decisions.scopeRevoked && !opts.signal.aborted && this.abortRevision === abortRevision)
+        await this.restartLoopDriver()
+      this.ac = new AbortController()
+    }
+    this.committedTurnReason = undefined
+    this.turnEndError = undefined
+    return driveSessionTurns(
+      this,
+      opts,
+      abortRevision,
+      () => this.step(),
+      (reason) => this.turnOutcome(reason),
+    )
+  }
+
+  /**
+   * The retry backoff. It races the session's abort, so an interrupt cuts the wait rather than
+   * being noticed only once the delay is over — and a fitted `Timers` that never fires cannot hold
+   * the loop past a cancellation.
+   */
+  sleep(ms: number): Promise<void> {
+    const timers = this.d.timers ?? DEFAULT_TIMERS
+    return new Promise<void>((res) => {
+      if (this.ac.signal.aborted) {
+        res()
+        return
+      }
+      let handle: unknown
+      const onAbort = (): void => {
+        timers.clearTimeout(handle)
+        res()
+      }
+      this.ac.signal.addEventListener('abort', onAbort, { once: true })
+      handle = timers.setTimeout(() => {
+        this.ac.signal.removeEventListener('abort', onAbort)
+        res()
+      }, ms)
+    })
+  }
+
+  decideApproval(input: { command: HumanAnswerCommand; context: HumanAnswerContext }) {
+    return this.decisions.answer(input.command, input.context)
+  }
+
+  async expireApprovals(): Promise<number> {
+    const before = this.lastSeq
+    await this.decisions.list()
+    const expired = this.lastSeq - before
+    return expired
+  }
+
+  invokeTool(name: string, args: unknown, o: import('./reentry.js').InvokeOptions): Promise<ToolResult> {
+    return invokeTool(this, name, args, o)
+  }
+
+  runNestedTool<T>(
+    concurrencySafe: boolean,
+    run: (lease: NestedToolLease) => Promise<T>,
+    parent?: NestedToolLease,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    return this.nestedToolScheduler.run(concurrencySafe, run, parent, signal)
+  }
+
+  setPreset(view: PresetView): Promise<Seq> {
+    return this.listeners.settings.after(setPreset(this, view))
+  }
+
+  setModel(sel: ModelSelection): Promise<Seq> {
+    computerFrames(this).reset()
+    return this.listeners.settings.after(setModel(this, sel))
+  }
+
+  async setYolo(enabled: boolean, operator: Actor): Promise<Seq> {
+    if (typeof enabled !== 'boolean') throw new CoreError('E_ENVELOPE', 'invalid yolo state')
+    if (enabled && this.preset.permission === 'read-only')
+      throw new CoreError('E_ENVELOPE', 'full access requires a new session outside read-only isolation')
+    const actor = permissionOperator(operator)
+    const seq = await this.exclusively(() => setSessionYolo(this, this.authorization, enabled, actor))
+    await this.decisions.list()
+    return seq
+  }
+
+  append(tx: EventInput[]) {
+    return this.d.log.append(tx)
+  }
+  discardNewSession(): Promise<void> {
+    return this.d.log.discardNewSession()
+  }
+  verifyHistory = (...args: Parameters<SessionLogImpl['verifyHistory']>) => this.d.log.verifyHistory(...args)
+
+  auditHistory = (signal?: AbortSignal) => this.d.log.auditHistory(signal)
+  integrityStatus = () => this.d.log.integrityStatus()
+  requireVerifiedHistory = () => this.d.log.fullVerified()
+
+  scan(q: ScanQuery): Promise<Event[]> {
+    return this.d.log.scan(q)
+  }
+  latest(register: string, key?: string): unknown {
+    return this.d.log.latest(
+      register,
+      key ?? (register === 'artifact/job' || register === 'harness/entry' ? '' : this.lane),
+    )
+  }
+  surface(): readonly SurfaceNode[] {
+    return this.d.surface.nodes()
+  }
+  private withSlots<T extends ProjectionOptions>(opts: T, check?: () => void): T {
+    if (opts.fills || !this.d.slotFills) return opts
+    const inlineFills = this.d.slotFills()
+    check?.()
+    return { ...opts, inlineFills, liveFills: this.d.slotFills() }
+  }
+
+  projectUI(upto?: Seq, opts?: Omit<UIOptions, 'sessionKey' | 'upto' | 'lane'>): Promise<CoreUITimeline>
+  // The worker can pass a signal for a privately admitted patch fallback.
+  projectUI(upto?: Seq, opts: ProjectionOptions = {}, signal?: AbortSignal): Promise<CoreUITimeline> {
+    if (signal?.aborted) return Promise.reject(signal.reason)
+    if (!signal) opts = this.withSlots(opts)
+    if (upto !== undefined && (!Number.isSafeInteger(upto) || upto < 0))
+      return Promise.reject(
+        new CoreError('E_ENVELOPE', 'UI upper bound must be a nonnegative safe sequence number'),
+      )
+    return this.readPatchProjection(opts, signal, async (readOpts, check) => ({
+      ...(await this.projectFull(upto, readOpts, check)),
+      yolo: this.yolo,
+    }))
+  }
+
+  private async projectFull(
+    upto: Seq | undefined,
+    opts: ProjectionOptions,
+    check?: () => void,
+  ): Promise<CoreUITimeline> {
+    const head = this.lastSeq
+    if (this.isProjectionHead(head) && (upto === undefined || upto >= head)) {
+      const timeline = await this.d.ui.view({ ...opts, usage: this.headProjectionUsage() })
+      check?.()
+      return this.withChildTraces(timeline, check)
+    }
+    return this.projectHistoricalUI(Math.min(upto ?? head, head), opts, true, undefined, check)
+  }
+
+  projectUIPatch(
+    after: Seq,
+    upto?: Seq,
+    opts?: Omit<UIOptions, 'sessionKey' | 'upto' | 'lane'>,
+  ): Promise<CoreUIProjectionUpdate>
+  // The worker supplies the signal only for a privately admitted patch.
+  projectUIPatch(
+    after: Seq,
+    upto?: Seq,
+    opts: ProjectionOptions = {},
+    signal?: AbortSignal,
+  ): Promise<CoreUIProjectionUpdate> {
+    if (signal?.aborted) return Promise.reject(signal.reason)
+    if (!signal) opts = this.withSlots(opts)
+    if (
+      !Number.isSafeInteger(after) ||
+      after < 0 ||
+      (upto !== undefined && (!Number.isSafeInteger(upto) || upto < after))
+    )
+      return Promise.reject(new CoreError('E_ENVELOPE', 'invalid UI projection patch bounds'))
+    const read = async (readOpts: ProjectionOptions, check?: () => void): Promise<CoreUIProjectionUpdate> => {
+      const live = (head: Seq) => this.isProjectionHead(head) && (upto === undefined || upto >= head)
+      const replaceFull = async (): Promise<CoreUIProjectionUpdate> => {
+        check?.()
+        await this.guardProjection()
+        check?.()
+        return { kind: 'replace', timeline: await this.projectFull(upto, readOpts, check) }
+      }
+      // Explicit dynamic fills may synthesize nodes. Registry cards only decorate journal changes.
+      if (!live(this.lastSeq) || readOpts.fills) return replaceFull()
+      if (readOpts.surface !== 'web') {
+        const usage = this.headProjectionUsage()
+        const patch = this.d.ui.journalPatch(after, usage)
+        if (patch) return fillPatch(patch, readOpts, check)
+        const timeline = await this.d.ui.view({ ...readOpts, usage })
+        check?.()
+        return { kind: 'replace', timeline }
+      }
+      const update = await liveWebPatch(
+        after,
+        readOpts,
+        {
+          ui: this.d.ui,
+          liveHead: () => (live(this.lastSeq) ? this.lastSeq : undefined),
+          usage: () => this.headProjectionUsage(),
+          probeChildren: (turns) => this.probeChildren(turns, check),
+          changedSince: (key, baseline) => this.childTraceProjection?.changedSince(key, baseline) ?? false,
+        },
+        check,
+      )
+      if (update) return update
+      const head = this.lastSeq
+      if (!live(head)) return replaceFull()
+      // view captures this complete head before any fill can append. Probe the captured owners.
+      const timeline = await this.d.ui.view({ ...readOpts, usage: this.headProjectionUsage() })
+      check?.()
+      return {
+        kind: 'replace',
+        timeline: embedWebTimeline(timeline, await this.probeChildren(timeline.turns, check)),
+      }
+    }
+    return this.readPatchProjection(opts, signal, read, (update) =>
+      update.kind === 'patch'
+        ? { ...update, patch: { ...update.patch, yolo: this.yolo } }
+        : { ...update, timeline: { ...update.timeline, yolo: this.yolo } },
+    )
+  }
+
+  private readPatchProjection<T>(
+    opts: ProjectionOptions,
+    signal: AbortSignal | undefined,
+    run: (opts: ProjectionOptions, check?: () => void) => Promise<T>,
+    finish?: (result: T) => T,
+  ): Promise<T> {
+    const project = async (check?: () => void) => {
+      await this.guardProjection()
+      check?.()
+      const readOpts = check ? withHistoryFillChecks(this.withSlots(opts, check), check) : opts
+      check?.()
+      return run(readOpts, check)
+    }
+    if (!signal) {
+      const pending = this.exclusively(project)
+      return finish ? pending.then(finish) : pending
+    }
+    // The worker owns admission. Capture the session authorization generation once for this read.
+    const check = this.historyCuts.readGuard(() => this.checkProjection(), signal)
+    return checkedPatchRead(
+      signal,
+      check,
+      (next) => this.exclusively(next),
+      () => project(check),
+      finish,
+    )
+  }
+
+  projectUIOpening(
+    opts?: Omit<UIOptions, 'sessionKey' | 'upto' | 'lane'> & { maxNodes?: number; maxBytes?: number },
+  ): Promise<CoreUIOpeningResult>
+  // The worker supplies the signal only for a privately admitted opening command.
+  projectUIOpening(
+    opts: Omit<UIOptions, 'sessionKey' | 'upto' | 'lane'> & { maxNodes?: number; maxBytes?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<CoreUIOpeningResult> {
+    if (!signal) opts = this.withSlots(opts)
+    const maxNodes = opts.maxNodes ?? UI_OPENING_DEFAULT_MAX_NODES
+    const maxBytes = opts.maxBytes ?? UI_PROJECTION_DEFAULT_MAX_BYTES
+    if (!Number.isSafeInteger(maxNodes) || maxNodes < 1 || !Number.isSafeInteger(maxBytes) || maxBytes < 1)
+      return Promise.reject(new CoreError('E_ENVELOPE', 'invalid UI opening bounds'))
+    const check = signal && this.historyCuts.readGuard(() => this.checkProjection(), signal)
+    const run = async (): Promise<CoreUIOpeningResult> => {
+      await this.guardProjection()
+      check?.()
+      if (check) opts = withHistoryFillChecks(this.withSlots(opts), check)
+      const web = opts.surface === 'web'
+      const head = this.lastSeq
+      if (this.isProjectionHead(head)) {
+        const usage = this.headProjectionUsage()
+        if (!web) return this.d.ui.opening({ ...opts, maxNodes, maxBytes, usage })
+        const children = await this.probeChildren(this.d.ui.turnList, check)
+        check?.()
+        if (this.isProjectionHead(head)) {
+          const embed = webTurns(children)
+          const opening = await this.d.ui.opening({
+            ...opts,
+            maxNodes,
+            maxBytes,
+            usage,
+            turnBytes: embed.bytes,
+          })
+          check?.()
+          if (this.isProjectionHead(head))
+            return {
+              ...opening,
+              timeline: { ...opening.timeline, turns: opening.timeline.turns.map(embed.take) },
+            }
+        }
+      }
+
+      const full = await this.projectHistoricalUI(this.lastSeq, opts, !web, undefined, check)
+      const embed = web ? webTurns(await this.probeChildren(full.turns, check)) : undefined
+      check?.()
+      const page = boundedTimelinePage(
+        full.nodes,
+        full.nodes.length,
+        maxNodes,
+        maxBytes,
+        embed && turnCharge(full.turns, embed.bytes),
+      )
+      const turns = turnsForNodes(full.turns, page.nodes)
+      return {
+        timeline: { ...full, nodes: page.nodes, turns: embed ? turns.map(embed.take) : turns },
+        hasEarlier: page.hasEarlier,
+        startIndex: page.startIndex,
+        totalNodes: page.totalNodes,
+      }
+    }
+    const opening =
+      signal && check
+        ? queueProjectionRead(signal, check, (next) => this.exclusively(next), run)
+        : this.exclusively(run)
+    return opening.then((result) => {
+      check?.()
+      return { ...result, timeline: { ...result.timeline, yolo: this.yolo } }
+    })
+  }
+
+  projectUIHistory(
+    cut: Seq,
+    beforeIndex: number,
+    opts?: Omit<UIOptions, 'sessionKey' | 'upto' | 'lane'> & { limit?: number; maxBytes?: number },
+  ): Promise<CoreUIHistoryPage>
+  // Only the server can supply the private reader binding or the admitted cancellation signal.
+  projectUIHistory(
+    cut: Seq,
+    beforeIndex: number,
+    opts: HistoryPageOptions = {},
+    access?: HistoryReadAccess,
+  ): Promise<CoreUIHistoryPage> {
+    const { reader, signal } = access ?? {}
+    if (signal?.aborted) return Promise.reject(signal.reason)
+    if (!signal) opts = this.withSlots(opts)
+    const bounds = historyPageBounds(cut, beforeIndex, this.lastSeq, opts)
+    if (!bounds) return Promise.reject(new CoreError('E_ENVELOPE', 'invalid UI history bounds'))
+    const check = access && this.historyCuts.readGuard(() => this.checkProjection(), signal)
+    const run = async (): Promise<CoreUIHistoryPage> => {
+      check?.()
+      await this.guardProjection()
+      check?.()
+      if (signal) opts = this.withSlots(opts)
+      const web = opts.surface === 'web'
+      if (this.isProjectionHead(cut)) {
+        const children = web ? await this.probeChildren(this.d.ui.turnList, check) : undefined
+        check?.()
+        if (this.isProjectionHead(cut)) {
+          const readOpts = check ? withHistoryFillChecks(opts, check) : opts
+          return historyHeadPage(this.d.ui, cut, beforeIndex, bounds, readOpts, children, check)
+        }
+      }
+
+      const page = async (events?: Event[], beforeFill = check) => {
+        const readOpts = beforeFill ? withHistoryFillChecks(opts, beforeFill) : opts
+        const full = await this.projectHistoricalUI(cut, readOpts, !web, events, check)
+        const probe = web ? () => this.probeChildren(full.turns, check) : undefined
+        return historicalPage(full, cut, beforeIndex, bounds.limit, bounds.maxBytes, probe, check)
+      }
+      return reader !== undefined && check
+        ? this.historyCuts.read(this.d.log, cut, reader, check, page, opts, signal)
+        : page()
+    }
+    return signal && check
+      ? queueProjectionRead(signal, check, (next) => this.exclusively(next), run)
+      : this.exclusively(run)
+  }
+
+  /**
+   * Every projection of this session runs alone: a child probe and the result it feeds are one
+   * step, so a change one call observes is either in another call's result or recorded before that
+   * call's baseline could pass it. There is no deadline: a storage read that never settles holds
+   * every later projection of this session, as it would hold the call itself.
+   */
+  private exclusively<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.projectionTail.then(run)
+    this.projectionTail = quietly(result)
+    return result
+  }
+
+  private isProjectionHead(cut: Seq): boolean {
+    return this.d.ui.complete && this.d.ui.upto === cut && this.lastSeq === cut
+  }
+
+  private probeChildren(turns: readonly UITurn[], check?: () => void) {
+    return probeWebChildren(turns, this.lastSeq, this.childTraces(), check)
+  }
+
+  private async guardProjection(): Promise<void> {
+    await this.catchUpSummaryReceipts?.()
+    this.checkProjection()
+  }
+
+  private checkProjection(): void {
+    // A history that failed verification is refused as such, so a client can say why.
+    this.d.log.sealCheck()
+    if (this.closingOrClosed || this.d.log.isClosed) throw new CoreError('E_CLOSED', 'session closed')
+  }
+
+  private primaryModelSettings() {
+    const thinking = this.preset.model.thinking.primary
+    const contextWindow = this.preset.model.contextWindow?.primary
+    return {
+      ...(thinking === undefined ? {} : { thinking }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+    }
+  }
+
+  private headProjectionUsage() {
+    const target = resolveModel(this, 'primary')
+    const model = this.d.provider
+      .models()
+      .find((entry) => entry.route === target.route && entry.id === target.model)
+    return this.d.ui.usage({
+      route: target.route,
+      model: {
+        ...model,
+        id: target.model,
+        contextWindow: contextWindowFor(this, target.route, target.model),
+      },
+      settings: this.primaryModelSettings(),
+      thinking: this.preset.model.thinking.primary ?? 'off',
+      autoCompact: this.preset.compaction.enabled,
+      ...this.compactAt(contextWindowFor(this, target.route, target.model)),
+    })
+  }
+
+  /** Where threshold compaction fires (compaction.ts's `window - reserve`), for the usage gauge. */
+  private compactAt(contextWindow: number): { compactAt?: number } {
+    if (!this.preset.compaction.enabled) return {}
+    return { compactAt: contextWindow - compactionSettingsFor(this, contextWindow).reserveTokens }
+  }
+
+  private async projectHistoricalUI(
+    cut: Seq,
+    opts: Omit<UIOptions, 'sessionKey' | 'upto' | 'lane'>,
+    children = true,
+    events?: Event[],
+    check?: () => void,
+  ): Promise<CoreUITimeline> {
+    check?.()
+    events ??= await scanHistoryCut(this.d.log, cut, check)
+    // The register holds only the head's program counter, so it speaks for the cut only while no
+    // commit has moved the head past it; any earlier cut shows the running operation coarsely.
+    const op = cut === this.d.log.lastSeq ? currentOp(this.d.log, this.lane) : undefined
+    const target = resolveModel(this, 'primary')
+    const model = this.d.provider
+      .models()
+      .find((entry) => entry.route === target.route && entry.id === target.model)
+    const usage = projectUsage({
+      events,
+      upto: cut,
+      lane: this.lane,
+      lanes: [MAINTENANCE_LANE],
+      route: target.route,
+      model: {
+        ...model,
+        id: target.model,
+        contextWindow: contextWindowFor(this, target.route, target.model),
+      },
+      settings: this.primaryModelSettings(),
+      thinking: this.preset.model.thinking.primary ?? 'off',
+      contextTokens: contextTokensAtCut(events, this.lane, cut),
+      autoCompact: this.preset.compaction.enabled,
+      ...this.compactAt(contextWindowFor(this, target.route, target.model)),
+    })
+    const timeline = await projectUI(events, {
+      sessionKey: this.key,
+      lane: this.lane,
+      upto: cut,
+      ...opts,
+      usage,
+      ...(op === undefined ? {} : { op }),
+    })
+    check?.()
+    return children ? this.withChildTraces(timeline, check) : timeline
+  }
+
+  private async withChildTraces(timeline: CoreUITimeline, check?: () => void): Promise<CoreUITimeline> {
+    if (collectSubagentKeys(timeline.turns).length === 0) return timeline
+    const totals = timeline.turns[0]?.usage.totals ?? {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      reasoning: 0,
+    }
+    const cache = this.childTraces()
+    const head = this.lastSeq
+    const load = async (childKey: string) => {
+      const found = await cache?.resolve(childKey, head, check)
+      return found ? structuredClone(found.spans as UISpan[]) : undefined
+    }
+    await attachChildTraces(timeline.turns, load, totals)
+    check?.()
+    return timeline
+  }
+
+  private childTraces() {
+    this.childTraceProjection ??= createChildTraceProjection(this.key, this.d.log.storage)
+    return this.childTraceProjection
+  }
+  exportRlaf = (range: RlafRange = {}) => exportVerifiedRlaf(this.d.log, range)
+  pendingEffects(): EffectTree {
+    return effectTree(this.state, this.lane)
+  }
+  private closePromise: Promise<void> | undefined
+
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise
+    this.closing = true
+    this.historyCuts.clear()
+    invalidateContext(this.envelopeCache)
+    this.revokeRunAuthority()
+    revokeChildLifecycle(this, 'closed')
+    this.d.log.cancelHistoryVerification()
+    const revocation = this.preparePermissionRevocation()
+    void revocation.catch(() => undefined)
+    this.authorization.detach()
+    this.decisions.detach()
+    const draining = this.activeWork.size > 0
+    unbindChildFactory(this.key)
+    this.executePermits.close()
+    this.ac.abort()
+    this.loopChildren?.cancel()
+    this.closePromise = Promise.resolve().then(async () => {
+      const failures: unknown[] = []
+      const attempt = collectCloseFailures(failures)
+      await attempt(() => revocation)
+      await attempt(() => persistChildLifecycleStop(this, { preserveRetained: true }))
+      await attempt(() => this.loopDriver?.cancel())
+      await Promise.all(this.runtimeInstances.map((instance) => attempt(() => instance.runtime.cancel())))
+      await attempt(() => this.loopChildren?.close())
+      await attempt(() => this.d.children.dispose?.())
+      // Keep hooks, log and lease alive while producers settle effects and final checkpoints. Work
+      // that ignores its cancellation is left behind: it must not hold the log and the lease open.
+      // Maintenance calls run outside any turn and have their own drain, within the same bound.
+      await Promise.all([attempt(() => drainMaintenance(this)), drainClosingWork(this, this.activeWork)])
+      await attempt(() => this.loopDriver?.dispose())
+      await Promise.all(this.runtimeInstances.map((instance) => attempt(() => instance.runtime.dispose())))
+      if (this.loopContext) disposeLoopContext(this.loopContext)
+      // An inactive ledger continuation remains resumable after releasing its writer.
+      if (draining && this.op())
+        await attempt(async () => {
+          if (!(await this.controls.paused())) await finishAborted(this)
+        })
+      await attempt(() => this.hooks.shutdown?.())
+      await attempt(() => this.d.memory?.close?.())
+      await attempt(() => this.d.log.close())
+      await this.d.workspaceLease?.close().catch((error: unknown) => failures.push(error))
+      if (failures.length === 1) throw failures[0]
+      if (failures.length > 1) throw new AggregateError(failures, 'session close failed')
+      forgetIdleChild(this)
+    })
+    this.closePromise = this.closePromise.finally(() => this.listeners.closed.emit())
+    return this.closePromise
+  }
+}

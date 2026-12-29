@@ -8,7 +8,9 @@ repository state and labels platform-dependent controls UNKNOWN_EXTERNAL.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -87,12 +89,25 @@ def contains_placeholder(path: Path, tokens=("TBD", "STATUS: NOT_RELEASED", "STA
 SOURCE_DIRS = ("src", "app", "lib", "pkg", "cmd", "internal", "packages")
 TEST_DIRS = ("tests", "test", "spec", "__tests__")
 COLOCATED_TEST_PATTERNS = ("*_test.*", "*.test.*", "*.spec.*", "*Test.*", "*Tests.*")
+IGNORED_SCAN_DIRS = {
+    ".git", ".hg", ".svn", ".venv", "venv", "__pycache__", "node_modules",
+    "dist", "build", "coverage", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    "target", ".worktrees",
+}
+
+
+def project_files(root: Path):
+    """Yield repository files without descending into generated or dependency trees."""
+    for current, directories, filenames in os.walk(root, followlinks=False):
+        directories[:] = [name for name in directories if name not in IGNORED_SCAN_DIRS]
+        for name in filenames:
+            yield Path(current) / name
 
 
 def source_files_present(root: Path = ROOT) -> bool:
     for dirname in SOURCE_DIRS:
         src = root / dirname
-        if src.exists() and any(p.is_file() and p.name != ".gitkeep" for p in src.rglob("*")):
+        if src.exists() and any(p.name != ".gitkeep" for p in project_files(src)):
             return True
     return False
 
@@ -106,12 +121,14 @@ def project_test_files(root: Path = ROOT) -> list[Path]:
     for dirname in TEST_DIRS:
         tests_dir = root / dirname
         if tests_dir.exists():
-            found.extend(p for p in tests_dir.rglob("*") if p.is_file() and p.name != ".gitkeep")
+            found.extend(p for p in project_files(tests_dir) if p.name != ".gitkeep")
     for dirname in SOURCE_DIRS:
         src_dir = root / dirname
         if src_dir.exists():
-            for pat in COLOCATED_TEST_PATTERNS:
-                found.extend(p for p in src_dir.rglob(pat) if p.is_file())
+            found.extend(
+                p for p in project_files(src_dir)
+                if any(fnmatch.fnmatch(p.name, pattern) for pattern in COLOCATED_TEST_PATTERNS)
+            )
     seen: set[Path] = set()
     result: list[Path] = []
     for p in found:
