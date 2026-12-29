@@ -7,6 +7,7 @@ python scripts/harness.py
 python -m unittest discover -s tests -v
 pnpm typecheck
 pnpm test:core
+pnpm test:default-loop
 ```
 
 The TypeScript packages use Node `24.20.0` and pnpm `10.34.5`, pinned by
@@ -18,15 +19,16 @@ entry for installs and checks:
 mise exec -- node tools/toolchain/run.mjs install --frozen-lockfile
 mise exec -- node tools/toolchain/run.mjs typecheck
 mise exec -- node tools/toolchain/run.mjs test:core
+mise exec -- node tools/toolchain/run.mjs test:default-loop
 ```
 
 ## Current test scope
 
 The Python tests cover the evidence harness. `test:core` selects upstream
-contract tests for the Core dependency closure; the TypeScript build checks
-all imported production source. Tests that require later-stage loops, Host,
-daemon, or plugin packages are not run in this branch and are enabled only
-after their dependencies arrive.
+contract tests for the Core dependency closure. `test:default-loop` covers the
+Core kernel/gate loop cases, plugin runtime, Cordis, and loader. The TypeScript
+build checks all imported production source. Host, daemon, CLI, UI, and bundled
+optional plugin package-manager integration remain outside this branch.
 
 ## Maturity trigger
 

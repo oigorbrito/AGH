@@ -13,6 +13,7 @@ python scripts/harness.py
 python -m unittest discover -s tests -v
 pnpm typecheck
 pnpm test:core
+pnpm test:default-loop
 ```
 
 The Node and pnpm versions are pinned in `.node-version` and the root

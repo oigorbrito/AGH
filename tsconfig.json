@@ -9,6 +9,11 @@
     { "path": "packages/core-child-control" },
     { "path": "packages/core-ledger" },
     { "path": "packages/core-effects" },
-    { "path": "packages/core" }
+    { "path": "packages/core" },
+    { "path": "packages/cosmokit" },
+    { "path": "packages/cordis" },
+    { "path": "packages/cordis-loader" },
+    { "path": "packages/plugin-runtime" },
+    { "path": "packages/loop-default" }
   ]
 }

@@ -1,16 +1,16 @@
 # Architecture
 
-**STATUS: PROVISIONAL — port stage 1**
+**STATUS: PROVISIONAL — port stage 2**
 
-This document describes only components present on `port/1-core`. It does not
+This document describes only components present on `port/2-default-loop`. It does not
 describe a complete or runnable Agnes Harness application.
 
 ## Purpose
 
 The repository retains its Python evidence harness and adds the upstream
-Agnes Harness Core TypeScript packages in cumulative stages. Stage 1 contains
-the Core execution library and the workspace packages required by its runtime
-imports. The source and package inventory are recorded in
+Agnes Harness TypeScript packages in cumulative stages. Stage 2 contains the
+Core execution library, default loop, plugin runtime, and their workspace
+dependencies. The source and package inventory are recorded in
 [`UPSTREAM-PORT.md`](UPSTREAM-PORT.md).
 
 ## System boundary
@@ -21,6 +21,11 @@ interface. The existing Python harness continues to assess repository-local
 evidence; it is not part of the Core runtime.
 
 ## Components
+
+Stage 2 adds `@agnes/loop-default`, `@agnes/plugin-runtime`, `@agnes/cordis`,
+`@agnes/cordis-loader`, and `@agnes/cosmokit` on top of the Stage 1 packages.
+These provide the default workflow and plugin lifecycle/runtime primitives.
+They do not provide a production Host.
 
 Stage 1 includes `@agnes/core`, `@agnes/core-common`,
 `@agnes/core-child-control`, `@agnes/core-ledger`, `@agnes/core-effects`,
@@ -34,15 +39,17 @@ pinned at the repository root.
 The public interfaces are the package exports declared in each copied
 `package.json`. Consumers must use those exports. Core receives provider,
 storage, filesystem, timer, and other effect seams through its typed APIs; this
-branch does not supply production Host implementations for those seams.
+branch supplies the default loop and plugin runtime, but does not supply
+production Host implementations for those seams.
 
 ## Data flow
 
 Callers construct a Core `Kernel` with typed seams, registries, protocol
 contracts, and storage. Core executes session operations and records durable
 events through the ledger packages. Model and tool execution require ports
-provided by a later host integration; the current branch can be exercised with
-the upstream test fakes only.
+provided by a Host integration; the current branch can be exercised with the
+upstream test fakes only. The default loop drives model calls, tools, approvals,
+and continuation when those typed ports are supplied.
 
 ## Security-relevant trust boundaries
 

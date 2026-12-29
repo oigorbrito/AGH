@@ -15,6 +15,10 @@
     "test": "vitest run",
     "typecheck": "tsc -b"
   },
+  "devDependencies": {
+    "@agnes/loop-default": "workspace:*",
+    "@agnes/plugin-runtime": "workspace:*"
+  },
   "dependencies": {
     "@agnes/protocol": "workspace:*",
     "@agnes/protocol-validation": "workspace:*",

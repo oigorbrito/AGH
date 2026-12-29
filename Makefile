@@ -14,6 +14,7 @@ verify:
 	$(PYTHON) -m unittest discover -s tests -v
 	pnpm typecheck
 	pnpm test:core
+	pnpm test:default-loop
 
 test: verify
 

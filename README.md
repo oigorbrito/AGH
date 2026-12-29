@@ -37,15 +37,15 @@ Or complete these steps manually:
 ## Project purpose
 
 This repository is an incremental port of Agnes Harness source packages into
-the evidence-driven Python starter harness. The current branch is `port/1-core`:
-it contains the upstream Core library and its runtime package dependencies.
+the evidence-driven Python starter harness. The current branch is `port/2-default-loop`:
+it contains the upstream Core, default loop, plugin runtime, and their runtime package dependencies.
 It does not contain a Host, daemon, CLI, or runnable agent application.
 
 ## Basic usage
 
 No release is declared. For this stage, prepare the pinned Node/pnpm toolchain
 and workspace dependencies as described in [`docs/TESTING.md`](docs/TESTING.md),
-then run `pnpm typecheck` and `pnpm test:core`. The Python evidence harness
+then run `pnpm typecheck`, `pnpm test:core`, and `pnpm test:default-loop`. The Python evidence harness
 remains available through `make verify`.
 
 ## Incremental port

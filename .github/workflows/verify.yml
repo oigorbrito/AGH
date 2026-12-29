@@ -32,3 +32,5 @@ jobs:
         run: pnpm typecheck
       - name: Run Core contract tests
         run: pnpm test:core
+      - name: Run default loop and plugin runtime tests
+        run: pnpm test:default-loop
