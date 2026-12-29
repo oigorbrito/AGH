@@ -1,0 +1,33 @@
+{
+  "name": "@agnes/extension-api",
+  "version": "5.35.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts",
+    "./mcp-naming": "./src/mcp-naming.ts",
+    "./seams": "./src/seams.ts",
+    "./testkit": "./testkit/index.ts",
+    "./testkit/persistence-contract": "./testkit/persistence-contract.ts",
+    "./channel-contract": "./src/channel-contract.ts",
+    "./action-review": "./src/action-review.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "gen": "tsx tools/gen-tables.ts && tsx tools/gen-docs.ts",
+    "gen:check": "tsx tools/gen-tables.ts --check && tsx tools/gen-docs.ts --check",
+    "release:check": "tsx tools/release-check.ts"
+  },
+  "dependencies": {
+    "@agnes/protocol": "workspace:*"
+  },
+  "peerDependencies": {
+    "@sinclair/typebox": ">=0.34"
+  },
+  "devDependencies": {
+    "@sinclair/typebox": "0.34.33"
+  },
+  "license": "Apache-2.0"
+}

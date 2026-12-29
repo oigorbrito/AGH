@@ -1,0 +1,1731 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agnes.ai/schema/profile.json",
+  "title": "Profile shapes (规格 §18.2)",
+  "$defs": {
+    "CompositionPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "packages": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/PackageRef"
+          }
+        },
+        "plugins": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "config": {
+                "$ref": "#/$defs/JsonValue"
+              }
+            }
+          }
+        },
+        "toolPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "eager": {
+              "type": "boolean",
+              "description": "Offer all already-visible tool schemas from the first request. Does not grant tool access."
+            },
+            "readOnly": {
+              "type": "boolean"
+            },
+            "allow": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+              }
+            },
+            "deny": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+          }
+        },
+        "mcp": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+          }
+        },
+        "uiModules": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+          }
+        },
+        "surfaces": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["web", "acp", "http"]
+          }
+        },
+        "shell": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "modules": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "slots": {
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          }
+        },
+        "providers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "loop": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider", "version"],
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                },
+                "provider": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                }
+              }
+            },
+            "model-adapter": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider"],
+              "properties": {
+                "provider": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "array",
+                      "maxItems": 256,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "compaction": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "provider": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                    }
+                  },
+                  "required": ["provider"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "persistence": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                }
+              },
+              "required": ["provider"]
+            },
+            "sandbox": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                }
+              },
+              "required": ["provider"]
+            }
+          }
+        }
+      }
+    },
+    "CompositionSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "enum": ["default", "profile", "preset", "admin", "session"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+        }
+      },
+      "required": ["layer", "name"]
+    },
+    "Capability": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9.-]{0,63}$"
+    },
+    "ApprovalMode": {
+      "enum": ["manual", "off", "auto-review"]
+    },
+    "ApprovalProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/ApprovalMode"
+        }
+      }
+    },
+    "SeamSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider"],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "SeamName": {
+      "enum": [
+        "approval",
+        "checkpoint",
+        "billing",
+        "sandbox",
+        "verifier",
+        "repair",
+        "artifacts",
+        "principals",
+        "platform"
+      ]
+    },
+    "PackageRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(@[a-z0-9-]+/)?[a-z0-9][a-z0-9._-]{0,127}$"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "tombstone": {
+          "type": "boolean"
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        }
+      }
+    },
+    "SecretRef": {
+      "type": "string",
+      "pattern": "^secret://[a-z0-9-]+/[a-z0-9._-]+$"
+    },
+    "Transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["stdio", "unix", "ws-tls"]
+        },
+        "path": {
+          "type": "string"
+        },
+        "listen": {
+          "type": "string"
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cert": {
+              "$ref": "#/$defs/SecretRef"
+            },
+            "key": {
+              "$ref": "#/$defs/SecretRef"
+            }
+          }
+        },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sourceAuthSecrets": {
+              "type": "array",
+              "maxItems": 2,
+              "items": {
+                "$ref": "#/$defs/SecretRef"
+              }
+            },
+            "rotationGraceMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "jwt": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "issuer": {
+                  "type": "string"
+                },
+                "jwks": {
+                  "type": "string"
+                },
+                "secret": {
+                  "$ref": "#/$defs/SecretRef"
+                }
+              }
+            }
+          }
+        },
+        "artifactsUrl": {
+          "type": "string",
+          "maxLength": 2048
+        }
+      }
+    },
+    "Policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "capabilityCeiling": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          }
+        },
+        "workspacePackages": {
+          "enum": ["deny", "require-project-trust"]
+        }
+      }
+    },
+    "ComputerUseAppIdentity": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform", "executablePath", "publisherSha256"],
+          "properties": {
+            "platform": {
+              "const": "win32"
+            },
+            "executablePath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "publisherSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform", "executablePath", "packageFamilyName"],
+          "properties": {
+            "platform": {
+              "const": "win32"
+            },
+            "executablePath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "packageFamilyName": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 255
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform", "bundleId", "teamId", "signatureSha256"],
+          "properties": {
+            "platform": {
+              "const": "darwin"
+            },
+            "bundleId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "teamId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "signatureSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["platform", "desktopId", "executablePath", "installSource"],
+          "properties": {
+            "platform": {
+              "const": "linux"
+            },
+            "desktopId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "executablePath": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "installSource": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          }
+        }
+      ]
+    },
+    "ComputerUseCapturePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowFullDesktop": {
+          "type": "boolean"
+        },
+        "maxImageDimension": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 1456
+        },
+        "maxBytesPerImage": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 4194304
+        },
+        "maxImagesPerResult": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "maxImagesPerMutationResult": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2
+        },
+        "maxImagesPerModelRequest": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "maxCapturesPerHour": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        }
+      }
+    },
+    "ComputerUseRetentionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxRecentPerSession": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "ttlMs": {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 604800000
+        },
+        "gcIntervalMs": {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 3600000
+        },
+        "maxExtendedTtlMs": {
+          "type": "integer",
+          "minimum": 60000,
+          "maximum": 604800000
+        },
+        "globalMaxBytes": {
+          "type": "integer",
+          "minimum": 4194304,
+          "maximum": 1073741824
+        }
+      }
+    },
+    "ComputerUseProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "appAccess": {
+          "enum": ["allowlist", "all"]
+        },
+        "appAllowlist": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/ComputerUseAppIdentity"
+          }
+        },
+        "capture": {
+          "$ref": "#/$defs/ComputerUseCapturePolicy"
+        },
+        "retention": {
+          "$ref": "#/$defs/ComputerUseRetentionPolicy"
+        }
+      }
+    },
+    "ComputerUseRestriction": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "const": false
+        },
+        "appAccess": {
+          "const": "allowlist"
+        },
+        "appAllowlist": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/ComputerUseAppIdentity"
+          }
+        },
+        "capture": {
+          "$ref": "#/$defs/ComputerUseCapturePolicy"
+        },
+        "retention": {
+          "$ref": "#/$defs/ComputerUseRetentionPolicy"
+        }
+      }
+    },
+    "ResolvedComputerUseProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "appAccess", "appAllowlist", "capture", "retention"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "appAccess": {
+          "enum": ["allowlist", "all"]
+        },
+        "appAllowlist": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/ComputerUseAppIdentity"
+          }
+        },
+        "capture": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "allowFullDesktop",
+            "maxImageDimension",
+            "maxBytesPerImage",
+            "maxImagesPerResult",
+            "maxImagesPerMutationResult",
+            "maxImagesPerModelRequest",
+            "maxCapturesPerHour"
+          ],
+          "properties": {
+            "allowFullDesktop": {
+              "type": "boolean"
+            },
+            "maxImageDimension": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 1456
+            },
+            "maxBytesPerImage": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 4194304
+            },
+            "maxImagesPerResult": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1
+            },
+            "maxImagesPerMutationResult": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "maxImagesPerModelRequest": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "maxCapturesPerHour": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            }
+          }
+        },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxRecentPerSession", "ttlMs", "gcIntervalMs", "maxExtendedTtlMs", "globalMaxBytes"],
+          "properties": {
+            "maxRecentPerSession": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "ttlMs": {
+              "type": "integer",
+              "minimum": 60000,
+              "maximum": 604800000
+            },
+            "gcIntervalMs": {
+              "type": "integer",
+              "minimum": 60000,
+              "maximum": 3600000
+            },
+            "maxExtendedTtlMs": {
+              "type": "integer",
+              "minimum": 60000,
+              "maximum": 604800000
+            },
+            "globalMaxBytes": {
+              "type": "integer",
+              "minimum": 4194304,
+              "maximum": 1073741824
+            }
+          }
+        }
+      }
+    },
+    "RuntimeProfileManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "bundles": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+          }
+        },
+        "composition": {
+          "$ref": "#/$defs/CompositionPatch"
+        },
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "options": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          }
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "extends": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageRef"
+          }
+        },
+        "providers": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "approval": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "checkpoint": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "billing": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "verifier": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "repair": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "artifacts": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "principals": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "loop": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "compaction": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "persistence": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "sandbox": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "tool-runtime": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "tool-policy": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "child-agent": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "memory": {
+              "$ref": "#/$defs/ProviderSelection"
+            },
+            "model-adapter": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["provider"],
+              "properties": {
+                "provider": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    {
+                      "type": "array",
+                      "maxItems": 256,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 512,
+                        "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                      }
+                    }
+                  ]
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            }
+          }
+        },
+        "provider": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["package"],
+          "properties": {
+            "package": {
+              "type": "string"
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RouteDecl"
+              }
+            },
+            "catalog": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["include"],
+              "properties": {
+                "include": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "contract": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["dir", "contractIds"],
+              "properties": {
+                "dir": {
+                  "type": "string"
+                },
+                "contractIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "adapters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "storage": {
+              "type": "string"
+            },
+            "fs": {
+              "type": "string"
+            },
+            "exec": {
+              "type": "string"
+            },
+            "platform": {
+              "type": "string"
+            },
+            "secrets": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind"],
+              "properties": {
+                "kind": {
+                  "enum": ["file", "env", "vault"]
+                },
+                "path": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "transports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Transport"
+          }
+        },
+        "dataDir": {
+          "type": "string"
+        },
+        "cacheDir": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "presets": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "enum": ["read-only", "workspace-write", "full-access"]
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "enum": ["read-only", "workspace-write", "full-access"]
+              }
+            }
+          }
+        },
+        "policy": {
+          "$ref": "#/$defs/Policy"
+        },
+        "reconcile": {
+          "$ref": "#/$defs/ReconcilePolicy"
+        },
+        "approvals": {
+          "$ref": "#/$defs/ApprovalProfile"
+        },
+        "computerUse": {
+          "$ref": "#/$defs/ComputerUseProfile"
+        },
+        "extensionIsolation": {
+          "$ref": "#/$defs/ExtensionIsolationPolicy"
+        },
+        "commandHooks": {
+          "$ref": "#/$defs/CommandHooksPolicy"
+        }
+      }
+    },
+    "ProfileFragment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "approvals": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode"],
+          "properties": {
+            "mode": {
+              "enum": ["manual"]
+            }
+          }
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "source"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^(@[a-z0-9-]+/)?[a-z0-9][a-z0-9._-]{0,127}$"
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "tombstone": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "capabilityCeiling": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Capability"
+              }
+            }
+          }
+        },
+        "extensionIsolation": {
+          "$ref": "#/$defs/ExtensionIsolationRequest"
+        },
+        "computerUse": {
+          "$ref": "#/$defs/ComputerUseRestriction"
+        }
+      }
+    },
+    "ManagedPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "policy"],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "policy": {
+          "$ref": "#/$defs/Policy"
+        },
+        "packagesDeny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "extensionIsolation": {
+          "$ref": "#/$defs/ExtensionIsolationPolicy"
+        }
+      }
+    },
+    "ResolvedProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "schemaVersion",
+        "chain",
+        "packages",
+        "seams",
+        "provider",
+        "adapters",
+        "transports",
+        "dataDir",
+        "cacheDir",
+        "limits",
+        "presets",
+        "policy",
+        "computerUse",
+        "hash",
+        "reconcile"
+      ],
+      "properties": {
+        "bundles": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+          }
+        },
+        "composition": {
+          "$ref": "#/$defs/CompositionPatch"
+        },
+        "compaction": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "engine": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+            }
+          },
+          "required": ["engine"]
+        },
+        "persistence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+            }
+          },
+          "required": ["provider"]
+        },
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+            }
+          },
+          "required": ["provider"]
+        },
+        "adminBundles": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+          }
+        },
+        "compositionToolScope": {
+          "description": "Host-compiled bundle tool ownership, pinned with the session composition.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bundlePackages", "activePackages"],
+          "properties": {
+            "bundlePackages": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "activePackages": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "sharedTools": {
+              "description": "Declared package-level shared tool names per bundle-bearing package, visible even when the package's bundles are inactive.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 128,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                }
+              }
+            }
+          }
+        },
+        "sessionComposition": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "bundles": {
+              "type": "array",
+              "maxItems": 64,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+              }
+            },
+            "loop": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "version"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+                }
+              }
+            }
+          }
+        },
+        "compositionSources": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CompositionSource"
+          }
+        },
+        "bundleCatalog": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        },
+        "packageSharedTools": {
+          "description": "Verified package-level shared tool names per enabled bundle-bearing package, omitted when empty.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+            }
+          }
+        },
+        "bundlePresets": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        },
+        "loop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version"],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+            }
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "schemaVersion": {
+          "type": "integer"
+        },
+        "chain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "version", "source", "integrity", "trust", "enabled"],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "integrity": {
+                "type": "string"
+              },
+              "trust": {
+                "enum": ["builtin", "trusted"]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "provides": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/SeamName"
+                }
+              },
+              "config": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                }
+              }
+            }
+          }
+        },
+        "seams": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["approval", "checkpoint", "billing", "verifier", "repair", "artifacts", "principals"],
+          "properties": {
+            "approval": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "checkpoint": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "billing": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "verifier": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "repair": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "artifacts": {
+              "$ref": "#/$defs/SeamSelection"
+            },
+            "principals": {
+              "$ref": "#/$defs/SeamSelection"
+            }
+          }
+        },
+        "provider": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["package", "adapters"],
+          "properties": {
+            "package": {
+              "type": "string"
+            },
+            "adapters": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RouteDecl"
+              }
+            },
+            "catalog": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["include"],
+              "properties": {
+                "include": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "contract": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["dir", "contractIds"],
+              "properties": {
+                "dir": {
+                  "type": "string"
+                },
+                "contractIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "adapters": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["storage", "fs", "exec", "platform", "secrets"],
+          "properties": {
+            "storage": {
+              "type": "string"
+            },
+            "fs": {
+              "type": "string"
+            },
+            "exec": {
+              "type": "string"
+            },
+            "platform": {
+              "type": "string"
+            },
+            "secrets": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind"],
+              "properties": {
+                "kind": {
+                  "enum": ["file", "env", "vault"]
+                },
+                "path": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "transports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Transport"
+          }
+        },
+        "dataDir": {
+          "type": "string"
+        },
+        "cacheDir": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "presets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["default", "allowed"],
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["default", "allowed"],
+          "properties": {
+            "default": {
+              "enum": ["read-only", "workspace-write", "full-access"]
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "enum": ["read-only", "workspace-write", "full-access"]
+              }
+            }
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["capabilityCeiling", "workspacePackages"],
+          "properties": {
+            "capabilityCeiling": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Capability"
+              }
+            },
+            "workspacePackages": {
+              "enum": ["deny", "require-project-trust"]
+            }
+          }
+        },
+        "reconcile": {
+          "$ref": "#/$defs/ReconcilePolicy"
+        },
+        "approvals": {
+          "$ref": "#/$defs/ApprovalProfile"
+        },
+        "computerUse": {
+          "$ref": "#/$defs/ResolvedComputerUseProfile"
+        },
+        "runtimes": {
+          "type": "array",
+          "items": {
+            "enum": ["python", "typescript"]
+          }
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256-[a-f0-9]{64}$"
+        },
+        "extensionIsolation": {
+          "$ref": "#/$defs/ExtensionIsolationPolicy"
+        },
+        "commandHooks": {
+          "$ref": "#/$defs/CommandHooksPolicy"
+        }
+      }
+    },
+    "RouteDecl": {
+      "$ref": "model.json#/$defs/RouteDecl"
+    },
+    "DecodeRule": {
+      "$ref": "model.json#/$defs/DecodeRule"
+    },
+    "JsonValue": {
+      "$ref": "model.json#/$defs/JsonValue"
+    },
+    "ModelCost": {
+      "$ref": "model.json#/$defs/ModelCost"
+    },
+    "ModelRecord": {
+      "$ref": "model.json#/$defs/ModelRecord"
+    },
+    "SlotName": {
+      "$ref": "model.json#/$defs/SlotName"
+    },
+    "ExtensionIsolationPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["extensions"],
+      "properties": {
+        "networkTimeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requestMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600000
+            },
+            "connectMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600000
+            },
+            "streamIdleMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600000
+            }
+          }
+        },
+        "backend": {
+          "enum": ["auto", "seatbelt", "bwrap", "restricted-token"]
+        },
+        "extensions": {
+          "type": "object",
+          "maxProperties": 128,
+          "propertyNames": {
+            "pattern": "^(?=.{1,256}$)[a-z0-9-]+/[a-z0-9-]+$"
+          },
+          "additionalProperties": {
+            "enum": ["off", "preferred", "required"]
+          }
+        }
+      }
+    },
+    "ExtensionIsolationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["extensions"],
+      "properties": {
+        "extensions": {
+          "type": "object",
+          "maxProperties": 128,
+          "propertyNames": {
+            "pattern": "^(?=.{1,256}$)[a-z0-9-]+/[a-z0-9-]+$"
+          },
+          "additionalProperties": {
+            "enum": ["preferred", "required"]
+          }
+        }
+      }
+    },
+    "CommandHookGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "configDigest", "workspaceRoot"],
+      "properties": {
+        "source": {
+          "enum": ["data", "workspace"]
+        },
+        "configDigest": {
+          "type": "string",
+          "pattern": "^sha256-[0-9a-f]{64}$"
+        },
+        "workspaceRoot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32767,
+          "pattern": "^(?:/|[A-Za-z]:[\\\\/]|\\\\\\\\(?![.?][\\\\/])[^\\\\/]+[\\\\/][^\\\\/]+(?:[\\\\/]|$))[^\\u0000-\\u001f\\u007f]*$"
+        }
+      }
+    },
+    "CommandHooksPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trustedUnconfined"],
+      "properties": {
+        "trustedUnconfined": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/CommandHookGrant"
+          }
+        }
+      }
+    },
+    "ReconcilePoint": {
+      "enum": ["immediate", "turn", "step"]
+    },
+    "ReconcilePolicy": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["point"],
+          "properties": {
+            "point": {
+              "const": "immediate"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["point"],
+          "properties": {
+            "point": {
+              "enum": ["turn", "step"]
+            },
+            "maxWaitMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        }
+      ]
+    },
+    "ProviderSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider"],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[^\\s\\u0000-\\u001f\\u007f]+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist"
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../core-child-control"
+    },
+    {
+      "path": "../core-common"
+    },
+    {
+      "path": "../extension-api"
+    },
+    {
+      "path": "../protocol"
+    }
+  ]
+}
