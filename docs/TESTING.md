@@ -5,11 +5,28 @@
 ```bash
 python scripts/harness.py
 python -m unittest discover -s tests -v
+pnpm typecheck
+pnpm test:core
+```
+
+The TypeScript packages use Node `24.20.0` and pnpm `10.34.5`, pinned by
+`.node-version` and `package.json`. On a fresh checkout, prepare the local
+runtime with `mise trust` and `mise install`. Use the repository toolchain
+entry for installs and checks:
+
+```bash
+mise exec -- node tools/toolchain/run.mjs install --frozen-lockfile
+mise exec -- node tools/toolchain/run.mjs typecheck
+mise exec -- node tools/toolchain/run.mjs test:core
 ```
 
 ## Current test scope
 
-This template tests only the harness itself. Add your stack-specific tests and verification commands (e.g., `pytest`, `npm test`, `go test`, `dotnet test`, `cargo test`) as implementation emerges.
+The Python tests cover the evidence harness. `test:core` selects upstream
+contract tests for the Core dependency closure; the TypeScript build checks
+all imported production source. Tests that require later-stage loops, Host,
+daemon, or plugin packages are not run in this branch and are enabled only
+after their dependencies arrive.
 
 ## Maturity trigger
 

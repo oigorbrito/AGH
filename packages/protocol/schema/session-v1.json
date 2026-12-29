@@ -1,0 +1,3069 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agnes.ai/schema/session-v1.json",
+  "title": "agnes-session/v1",
+  "x-agnes-data": {
+    "session/start": "SessionStart",
+    "turn/start": "TurnStart",
+    "turn/end": "TurnEnd",
+    "step/start": "StepStart",
+    "step/end": "StepEnd",
+    "user/message": "UserMessage",
+    "assistant/message": "AssistantMessage",
+    "tool/result": "ToolResult",
+    "tool/call": "ToolCall",
+    "request/header": "RequestHeader",
+    "request/sent": "RequestSent",
+    "assistant/output": "AssistantOutput",
+    "plan.items": "PlanItems",
+    "budget.state": "BudgetState",
+    "artifact/job": "ArtifactJob",
+    "inbox": "Inbox",
+    "harness/entry": "HarnessEntry",
+    "effect/intent": "EffectIntent",
+    "effect/settled": "EffectSettled",
+    "verifier/signal": "VerifierSignal",
+    "repair/decision": "RepairDecision",
+    "format/deviation": "FormatDeviation",
+    "cost/ledger": "CostLedger",
+    "decision/state": "DecisionSnapshot",
+    "feedback/rating": "FeedbackRating",
+    "feedback/implicit": "FeedbackImplicit",
+    "participant": "Participant",
+    "harness/refine": "HarnessRefine",
+    "subagent/cost": "SubagentCost"
+  },
+  "$ref": "#/$defs/EventEnvelope",
+  "$defs": {
+    "JsonValue": {
+      "anyOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "array", "items": { "$ref": "#/$defs/JsonValue" } },
+        { "type": "object", "additionalProperties": { "$ref": "#/$defs/JsonValue" } }
+      ]
+    },
+    "Actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "org", "role", "deptPath", "attrs"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "org": { "type": "string", "maxLength": 256 },
+        "role": { "type": "string", "maxLength": 64 },
+        "deptPath": { "type": "array", "items": { "type": "string", "maxLength": 256 } },
+        "attrs": { "type": "object", "additionalProperties": { "type": "string", "maxLength": 1024 } }
+      }
+    },
+    "ContentBlock": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "text"],
+          "properties": {
+            "type": { "const": "text" },
+            "text": { "type": "string", "maxLength": 1048576 },
+            "reference": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["source", "id", "label", "hash", "truncated"],
+              "properties": {
+                "source": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "id": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                "label": { "type": "string", "maxLength": 4096 },
+                "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+                "truncated": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "data", "mimeType"],
+          "properties": {
+            "type": { "const": "image" },
+            "data": { "type": "string" },
+            "mimeType": { "type": "string", "maxLength": 128 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "data", "mimeType", "name"],
+          "properties": {
+            "type": { "const": "file" },
+            "data": { "type": "string" },
+            "mimeType": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "name": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "uri"],
+          "properties": {
+            "type": { "const": "resource_link" },
+            "uri": { "type": "string", "maxLength": 4096 },
+            "name": { "type": "string", "maxLength": 256 },
+            "mimeType": { "type": "string", "maxLength": 128 },
+            "attachment": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["artifact"],
+              "properties": {
+                "artifact": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["sha256", "size", "mime"],
+                  "properties": {
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "mime": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  }
+                },
+                "image": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["width", "height"],
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  }
+                },
+                "thumbnail": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["sha256", "size", "mime"],
+                  "properties": {
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "mime": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  }
+                },
+                "receiptId": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9-]{36}$"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SurfaceOp": {
+      "oneOf": [
+        { "const": "append" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "start", "end"],
+          "properties": {
+            "op": { "const": "replace" },
+            "start": { "type": "integer", "minimum": 1 },
+            "end": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    },
+    "ExtensionEventType": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^x\\/[a-zA-Z0-9._-]+\\/[^\\s]+$"
+    },
+    "EventEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "ts", "id", "type", "data", "actor", "origin", "trust"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "ts": { "type": "string", "format": "date-time" },
+        "id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "session/start",
+                "turn/start",
+                "turn/end",
+                "step/start",
+                "step/end",
+                "user/message",
+                "assistant/message",
+                "tool/result",
+                "assistant/output",
+                "tool/call",
+                "request/header",
+                "request/sent",
+                "plan.items",
+                "budget.state",
+                "artifact/job",
+                "inbox",
+                "harness/entry",
+                "effect/intent",
+                "effect/settled",
+                "verifier/signal",
+                "repair/decision",
+                "format/deviation",
+                "cost/ledger",
+                "decision/state",
+                "feedback/rating",
+                "feedback/implicit",
+                "participant",
+                "harness/refine",
+                "subagent/cost"
+              ]
+            },
+            {
+              "$ref": "#/$defs/ExtensionEventType"
+            }
+          ]
+        },
+        "data": { "$ref": "#/$defs/JsonValue" },
+        "actor": { "$ref": "#/$defs/Actor" },
+        "origin": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(principal|model|system|memory|tool:[^\\s]+|external:[^\\s]+|skill:[^\\s]+|subagent:[^\\s]+|ext:[^\\s]+|import:[^\\s]+)$"
+        },
+        "trust": { "enum": ["trusted", "untrusted"] },
+        "lane": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "v": { "type": "integer", "minimum": 1 },
+        "register": { "type": "string", "maxLength": 128 },
+        "ignorable": { "const": true },
+        "surfaceOp": { "$ref": "#/$defs/SurfaceOp" },
+        "sourceEventSeqs": { "type": "array", "items": { "type": "integer", "minimum": 1 } }
+      }
+    },
+    "SessionModelSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "route", "model", "settings"],
+      "properties": {
+        "slot": { "type": "string" },
+        "route": { "type": "string" },
+        "model": { "type": "string" },
+        "settings": { "$ref": "model.json#/$defs/ModelSettings" }
+      }
+    },
+    "SessionStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "resolvedProfileHash", "preset", "agnesVersion"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 512 },
+        "contextPipeline": { "$ref": "context-pipeline.json#/$defs/ContextPipelinePins" },
+        "resolvedProfileHash": { "type": ["string", "null"], "maxLength": 128 },
+        "preset": { "type": ["string", "null"], "maxLength": 128 },
+        "agnesVersion": { "type": "string", "maxLength": 64 },
+        "loop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "version"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "version": { "type": "string", "minLength": 1, "maxLength": 64 }
+          }
+        },
+        "modelSettings": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SessionModelSelection" },
+          "maxItems": 7
+        },
+        "parent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key", "boundarySeq"],
+          "properties": {
+            "key": { "type": "string", "maxLength": 512 },
+            "boundarySeq": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "imported": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "sourceId", "cwd"],
+          "properties": {
+            "source": { "enum": ["claude-code", "codex", "pi", "agnes"] },
+            "sourceId": { "type": "string", "maxLength": 256 },
+            "cwd": { "type": "string", "maxLength": 4096 }
+          }
+        },
+        "presetId": { "type": ["string", "null"], "maxLength": 128 },
+        "resolvedPresetHash": { "type": ["string", "null"], "maxLength": 128 },
+        "permission": { "enum": ["read-only", "workspace-write", "full-access"] },
+        "platform": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "os": { "type": "string", "maxLength": 32 },
+            "arch": { "type": "string", "maxLength": 32 },
+            "shell": { "type": "string", "maxLength": 32 }
+          }
+        },
+        "delegation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "creationId", "rootTaskId", "generationDepth"],
+          "properties": {
+            "kind": { "enum": ["fork", "spawn"] },
+            "creationId": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "rootTaskId": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "generationDepth": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "systemPrompt": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["config", "provider", "hash"],
+          "properties": {
+            "config": {
+              "$ref": "agnes-v1.json#/$defs/SystemPromptConfig"
+            },
+            "provider": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "version"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 64
+                }
+              }
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "SubagentCost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["childKey", "originSessionKey", "originCostSeq", "settlementRevision"],
+      "properties": {
+        "childKey": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "originSessionKey": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "originCostSeq": { "type": "integer", "minimum": 1 },
+        "settlementRevision": { "type": "integer", "minimum": 1 },
+        "credits": { "type": "number", "minimum": 0 },
+        "creditSource": { "enum": ["gateway", "estimated", "unknown"] },
+        "complete": { "type": "boolean" }
+      }
+    },
+    "TurnStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["turn", "trigger"],
+      "properties": {
+        "turn": { "type": "integer", "minimum": 1 },
+        "trigger": { "enum": ["prompt", "steer", "follow_up", "job", "approval-resume"] },
+        "inputTainted": { "type": "boolean" },
+        "continues": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["turn", "step"],
+          "properties": {
+            "turn": { "type": "integer" },
+            "step": { "type": "integer" },
+            "toolUseId": { "type": "string", "maxLength": 128 },
+            "requestId": { "type": "string", "maxLength": 128 }
+          }
+        }
+      }
+    },
+    "TurnEnd": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason", "lastAssistantSeq"],
+      "properties": {
+        "reason": {
+          "enum": ["completed", "aborted", "error", "parked", "blocked", "budget", "max_steps", "interrupted"]
+        },
+        "lastAssistantSeq": { "type": ["integer", "null"], "minimum": 1 },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": { "type": "string", "maxLength": 64 },
+            "message": { "type": "string", "maxLength": 4096 }
+          }
+        }
+      }
+    },
+    "StepStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["turn", "step"],
+      "properties": {
+        "turn": { "type": "integer", "minimum": 1 },
+        "step": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "StepEnd": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["turn", "step"],
+      "properties": {
+        "turn": { "type": "integer", "minimum": 1 },
+        "step": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "SystemInputPresentation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "operation", "status", "label", "fields"],
+          "properties": {
+            "kind": {
+              "const": "ui-action"
+            },
+            "operation": {
+              "enum": ["submit", "action"]
+            },
+            "status": {
+              "enum": ["succeeded", "failed", "rejected"]
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "fields": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "status", "label"],
+          "properties": {
+            "kind": {
+              "const": "child-completed"
+            },
+            "status": {
+              "enum": ["completed", "failed", "cancelled", "budget_stopped"]
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        }
+      ]
+    },
+    "SystemInput": {
+      "description": "Platform-written notification. Source is stamped by Host, never supplied by ordinary input.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "type", "data", "summary"],
+      "properties": {
+        "source": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "type": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "data": { "$ref": "#/$defs/JsonValue" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "presentation": { "$ref": "#/$defs/SystemInputPresentation" }
+      }
+    },
+    "InputDeliverer": {
+      "description": "Display only: the server-verified app that delivered this input in place of a person. Stamped by the backend, never accepted from a client and never an authorization fact; it changes neither trust, queueing nor what the model reads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "appId"],
+      "properties": {
+        "kind": { "const": "bundled-app" },
+        "appId": { "type": "string", "minLength": 1, "maxLength": 256 }
+      }
+    },
+    "UserMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content"],
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Originating inbox command correlation. Presentation and deduplication only; never grants authority."
+        },
+        "system": { "$ref": "#/$defs/SystemInput" },
+        "deliveredBy": { "$ref": "#/$defs/InputDeliverer" },
+        "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ContentBlock" } },
+        "kind": { "enum": ["prompt", "steer", "follow_up", "runtime_context"] },
+        "titleLocale": { "enum": ["en", "zh-CN"] }
+      }
+    },
+    "AssistantMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "stopReason"],
+      "properties": {
+        "content": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "text"],
+                "properties": { "type": { "const": "text" }, "text": { "type": "string" } }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "text"],
+                "properties": {
+                  "type": { "const": "thinking" },
+                  "text": { "type": "string" },
+                  "signature": { "type": "string", "minLength": 1 }
+                }
+              }
+            ]
+          }
+        },
+        "stopReason": { "enum": ["end_turn", "tool_use", "max_tokens", "refusal", "error"] },
+        "requestSeq": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ResolvedToolCallPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "isReadOnly",
+        "isDestructive",
+        "replay",
+        "requiresApproval",
+        "approvalScopes",
+        "policyVersion"
+      ],
+      "properties": {
+        "isReadOnly": { "type": "boolean" },
+        "isDestructive": { "type": "boolean" },
+        "isPresentational": {
+          "type": "boolean",
+          "description": "Optional. Copied from tool metadata or classifier output like isReadOnly. True means the call only publishes display state. Absent is not presentational."
+        },
+        "isConcurrencySafe": { "type": "boolean" },
+        "isOpenWorld": { "type": "boolean" },
+        "replay": { "enum": ["safe", "never", "idempotent"] },
+        "requiresApproval": { "enum": ["never", "destructive", "always"] },
+        "approvalScopes": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,63}$"
+          }
+        },
+        "policyVersion": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{0,63}$"
+        }
+      }
+    },
+    "ExecutionDomain": {
+      "enum": ["workspace", "host-computer-use", "host-native-action"]
+    },
+    "DispatchPhase": {
+      "enum": ["not_sent", "may_have_sent", "responded"]
+    },
+    "ToolPresentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "description"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1024 }
+      }
+    },
+    "ToolCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolUseId", "name", "args", "ordinal"],
+      "properties": {
+        "resultPolicy": { "$ref": "context-pipeline.json#/$defs/ResultPolicy" },
+        "presentation": { "$ref": "#/$defs/ToolPresentation" },
+        "toolUseId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+        "args": { "$ref": "#/$defs/JsonValue" },
+        "ordinal": { "type": "integer", "minimum": 0 },
+        "depth": { "type": "integer", "minimum": 0 },
+        "parentEffectId": { "type": "string", "maxLength": 128 },
+        "resolvedPolicy": { "$ref": "#/$defs/ResolvedToolCallPolicy" },
+        "executionDomain": { "$ref": "#/$defs/ExecutionDomain" },
+        "definitionFingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "policyHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      },
+      "dependentRequired": {
+        "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+        "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+        "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+        "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+      }
+    },
+    "ToolResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolUseId", "content", "isError", "enforcement", "authz"],
+      "dependentRequired": {
+        "exitCode": ["signal", "timedOut", "providerExecuted"],
+        "signal": ["exitCode", "timedOut", "providerExecuted"],
+        "timedOut": ["exitCode", "signal", "providerExecuted"],
+        "providerExecuted": ["exitCode", "signal", "timedOut"]
+      },
+      "properties": {
+        "resultPolicy": { "$ref": "context-pipeline.json#/$defs/ResultPolicy" },
+        "deliveredBytes": { "type": "integer", "minimum": 0 },
+        "dispatchPhase": { "enum": ["not_sent", "may_have_sent", "responded"] },
+        "toolUseId": { "type": "string", "maxLength": 128 },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/ContentBlock" } },
+        "structured": { "$ref": "#/$defs/JsonValue" },
+        "artifactRefs": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/ArtifactRef" } },
+        "artifactRefsTruncated": { "const": true },
+        "exitCode": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+        "signal": { "type": ["string", "null"], "pattern": "^SIG[A-Z0-9]+$", "maxLength": 32 },
+        "timedOut": { "type": "boolean" },
+        "providerExecuted": { "const": true },
+        "isError": { "type": "boolean" },
+        "code": { "type": "string", "maxLength": 64 },
+        "enforcement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level", "scope"],
+          "properties": {
+            "level": { "enum": ["full", "partial", "none"] },
+            "scope": { "type": "array", "items": { "enum": ["file", "network", "process"] } },
+            "boundary": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["contract", "fileWrite", "fileRead", "network", "processTree"],
+              "properties": {
+                "contract": { "const": "windows-write-restricted-v1" },
+                "fileWrite": { "const": "acl-partial" },
+                "fileRead": { "const": "unrestricted" },
+                "network": { "const": "unrestricted" },
+                "processTree": { "const": "job-object" }
+              }
+            }
+          }
+        },
+        "authz": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["decisionId"],
+          "properties": { "decisionId": { "type": "string", "maxLength": 128 } }
+        },
+        "partial": { "type": "boolean" },
+        "cancelledBy": { "$ref": "#/$defs/Actor" },
+        "interrupted": { "type": "boolean" },
+        "transformedBy": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "RequestMediaManifestEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeSeq", "artifactUri", "sha256", "mime", "width", "height", "selected"],
+      "properties": {
+        "nodeSeq": { "type": "integer", "minimum": 1 },
+        "artifactUri": { "type": "string", "pattern": "^artifact://[0-9a-f]{64}$" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "mime": { "enum": ["image/png", "image/jpeg"] },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "selected": { "type": "boolean" },
+        "reason": { "enum": ["latest-three", "deduplicated", "compacted", "unsupported", "too-small"] },
+        "deliverySha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "elementMapDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "RequestMediaManifest": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/RequestMediaManifestEntry" }
+    },
+    "RequestMediaHeader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "selectionOrder", "route", "manifest"],
+      "properties": {
+        "version": { "const": 1 },
+        "selectionOrder": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "route": { "enum": ["native-image", "auxiliary-vision", "text-only"] },
+        "manifest": { "$ref": "#/$defs/RequestMediaManifest" }
+      }
+    },
+    "InlineToolImageSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodeSeq", "blockIndex", "deliverySha256", "mime", "width", "height"],
+      "properties": {
+        "nodeSeq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "blockIndex": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "deliverySha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "mime": { "enum": ["image/png", "image/jpeg"] },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "RequestHeader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "derived_hash",
+        "prompt_prefix_hash",
+        "tool_schema_hash",
+        "parser_version",
+        "contract_id",
+        "model",
+        "envelopeNonce"
+      ],
+      "properties": {
+        "inlineToolImages": { "type": "array", "items": { "$ref": "#/$defs/InlineToolImageSnapshot" } },
+        "attachmentImagesOmittedThrough": { "type": "integer", "minimum": 0 },
+        "derived_hash": { "type": "string", "maxLength": 128 },
+        "sent_hash": { "type": "string", "maxLength": 128 },
+        "transforms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event", "ext"],
+            "properties": {
+              "event": { "type": "string", "maxLength": 64 },
+              "ext": { "type": "string", "maxLength": 128 }
+            }
+          }
+        },
+        "prompt_prefix_hash": { "type": "string", "maxLength": 128 },
+        "tool_schema_hash": { "type": "string", "maxLength": 128 },
+        "parser_version": { "type": "string", "maxLength": 32 },
+        "contract_id": { "type": ["string", "null"], "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 256 },
+        "envelopeNonce": { "type": "string", "maxLength": 64 },
+        "media": { "$ref": "#/$defs/RequestMediaHeader" }
+      }
+    },
+    "RequestSent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt_prefix_hash",
+        "tool_schema_hash",
+        "parser_version",
+        "contract_id",
+        "model",
+        "derived_hash",
+        "sent_hash",
+        "transforms"
+      ],
+      "properties": {
+        "prompt_prefix_hash": {
+          "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{64}$" }, { "type": "null" }]
+        },
+        "tool_schema_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "tools": { "type": "array", "items": { "$ref": "model.json#/$defs/ToolSchema" } },
+        "parser_version": { "type": "string", "maxLength": 32 },
+        "contract_id": { "type": ["string", "null"], "maxLength": 128 },
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["route", "id"],
+          "properties": {
+            "route": { "type": "string", "maxLength": 128 },
+            "id": { "type": "string", "maxLength": 256 },
+            "responseModel": { "type": "string", "maxLength": 256 }
+          }
+        },
+        "derived_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "sent_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "transforms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event", "ext"],
+            "properties": {
+              "event": { "type": "string", "maxLength": 64 },
+              "ext": { "type": "string", "maxLength": 128 }
+            }
+          }
+        },
+        "requestTraceId": {
+          "type": "string",
+          "pattern": "^[a-f0-9-]{36}$"
+        }
+      }
+    },
+    "OpState": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["meta", "control", "step", "latestAssistantSeq", "taint", "phase"],
+          "properties": {
+            "meta": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "turn",
+                "lane",
+                "acceptedAt",
+                "triggerSeq",
+                "presetName",
+                "profileHash",
+                "depthLimit"
+              ],
+              "properties": {
+                "turn": { "type": "integer", "minimum": 1 },
+                "lane": { "type": "string" },
+                "acceptedAt": { "type": "string" },
+                "triggerSeq": { "type": "integer", "minimum": 1 },
+                "presetName": { "type": "string" },
+                "profileHash": { "type": ["string", "null"] },
+                "depthLimit": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "control": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status"],
+                  "properties": { "status": { "const": "running" } }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "requestedAt", "by"],
+                  "properties": {
+                    "status": { "const": "cancel_requested" },
+                    "requestedAt": { "type": "string" },
+                    "by": { "$ref": "#/$defs/Actor" }
+                  }
+                }
+              ]
+            },
+            "step": { "type": "integer", "minimum": 0 },
+            "latestAssistantSeq": { "type": ["integer", "null"] },
+            "taint": { "type": "boolean" },
+            "phase": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "continuation", "triggerSeq"],
+                  "properties": {
+                    "kind": { "const": "checkpoint" },
+                    "continuation": { "enum": ["need_assistant", "may_finish"] },
+                    "triggerSeq": { "type": "integer" },
+                    "thresholdCheckedSeq": { "type": "integer" },
+                    "skipInboxOnce": { "const": true },
+                    "skipAdmissionSeq": { "type": "integer", "minimum": 0 }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "gen"],
+                  "properties": {
+                    "kind": { "const": "inference" },
+                    "gen": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["status", "attempt"],
+                          "properties": { "status": { "const": "ready" }, "attempt": { "type": "integer" } }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["status", "attempt", "effectId", "slot"],
+                          "properties": {
+                            "status": { "const": "effect_pending" },
+                            "attempt": { "type": "integer" },
+                            "effectId": { "type": "string" },
+                            "slot": { "type": "string" }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["status", "attempt", "notBefore", "code"],
+                          "properties": {
+                            "status": { "const": "retry_wait" },
+                            "attempt": { "type": "integer" },
+                            "notBefore": { "type": "string" },
+                            "code": { "type": "string" }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "batch"],
+                  "properties": {
+                    "kind": { "const": "tools" },
+                    "batch": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["assistantSeq", "calls"],
+                      "properties": {
+                        "assistantSeq": { "type": "integer" },
+                        "calls": { "type": "array", "items": { "$ref": "#/$defs/ToolCallState" } }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "reason", "resumeAfter"],
+                  "properties": {
+                    "kind": { "const": "compaction" },
+                    "reason": { "enum": ["threshold", "overflow", "requested"] },
+                    "plan": { "$ref": "#/$defs/JsonValue" },
+                    "effectIds": { "type": "array", "items": { "type": "string" } },
+                    "resumeAfter": { "$ref": "#/$defs/JsonValue" }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "jobs", "resumeAfter"],
+                  "properties": {
+                    "kind": { "const": "deferred" },
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["jobId", "toolUseId"],
+                        "properties": {
+                          "jobId": { "type": "string", "maxLength": 128 },
+                          "toolUseId": { "type": "string", "maxLength": 128 },
+                          "callSeq": { "type": "integer", "minimum": 1 }
+                        }
+                      }
+                    },
+                    "resumeAfter": { "$ref": "#/$defs/JsonValue" }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "error", "provenance"],
+                  "properties": {
+                    "kind": { "const": "failure_drain" },
+                    "error": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["code", "message"],
+                      "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
+                    },
+                    "provenance": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["kind"],
+                      "properties": {
+                        "kind": { "enum": ["inference", "tool", "seam"] },
+                        "seq": { "type": "integer" }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ToolCallState": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ordinal", "toolUseId", "name", "argsSeq", "status", "replay"],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "$ref": "#/$defs/DispatchPhase"
+            },
+            "status": {
+              "enum": ["planned", "awaiting_approval"]
+            }
+          },
+          "dependentRequired": {
+            "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+            "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+            "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+            "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+          },
+          "not": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["effectId"]
+              },
+              {
+                "type": "object",
+                "required": ["dispatchAttempt"]
+              },
+              {
+                "type": "object",
+                "required": ["dispatchPhase"]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinal",
+            "toolUseId",
+            "name",
+            "argsSeq",
+            "status",
+            "replay",
+            "resolvedPolicy",
+            "executionDomain",
+            "definitionFingerprint",
+            "policyHash"
+          ],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "$ref": "#/$defs/DispatchPhase"
+            },
+            "status": {
+              "const": "approved"
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["effectId"]
+              },
+              {
+                "type": "object",
+                "required": ["dispatchAttempt"]
+              },
+              {
+                "type": "object",
+                "required": ["dispatchPhase"]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinal",
+            "toolUseId",
+            "name",
+            "argsSeq",
+            "status",
+            "replay",
+            "effectId",
+            "dispatchAttempt",
+            "resolvedPolicy",
+            "executionDomain",
+            "definitionFingerprint",
+            "policyHash"
+          ],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "const": "not_sent"
+            },
+            "status": {
+              "const": "dispatch_pending"
+            }
+          },
+          "dependentRequired": {
+            "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+            "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+            "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+            "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+          },
+          "not": {
+            "allOf": [
+              {
+                "type": "object",
+                "required": ["dispatchPhase"]
+              },
+              {
+                "type": "object",
+                "required": ["executionDomain"],
+                "properties": {
+                  "executionDomain": {
+                    "const": "workspace"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ordinal", "toolUseId", "name", "argsSeq", "status", "replay", "effectId"],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "$ref": "#/$defs/DispatchPhase"
+            },
+            "status": {
+              "const": "effect_pending"
+            }
+          },
+          "dependentRequired": {
+            "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+            "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+            "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+            "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+          },
+          "not": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["dispatchAttempt"]
+              },
+              {
+                "type": "object",
+                "required": ["dispatchPhase"]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinal",
+            "toolUseId",
+            "name",
+            "argsSeq",
+            "status",
+            "replay",
+            "effectId",
+            "dispatchAttempt",
+            "dispatchPhase",
+            "resolvedPolicy",
+            "executionDomain",
+            "definitionFingerprint",
+            "policyHash"
+          ],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "const": "may_have_sent"
+            },
+            "status": {
+              "const": "dispatched"
+            }
+          },
+          "dependentRequired": {
+            "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+            "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+            "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+            "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinal",
+            "toolUseId",
+            "name",
+            "argsSeq",
+            "status",
+            "replay",
+            "effectId",
+            "dispatchAttempt",
+            "dispatchPhase",
+            "resolvedPolicy",
+            "executionDomain",
+            "definitionFingerprint",
+            "policyHash"
+          ],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "const": "responded"
+            },
+            "status": {
+              "const": "responded"
+            }
+          },
+          "dependentRequired": {
+            "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+            "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+            "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+            "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ordinal", "toolUseId", "name", "argsSeq", "status", "replay"],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "$ref": "#/$defs/DispatchPhase"
+            },
+            "status": {
+              "const": "completed"
+            }
+          },
+          "dependentRequired": {
+            "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+            "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+            "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+            "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+          },
+          "not": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["dispatchAttempt"]
+              },
+              {
+                "type": "object",
+                "required": ["dispatchPhase"]
+              }
+            ]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ordinal",
+            "toolUseId",
+            "name",
+            "argsSeq",
+            "status",
+            "replay",
+            "effectId",
+            "dispatchAttempt",
+            "dispatchPhase",
+            "resolvedPolicy",
+            "executionDomain",
+            "definitionFingerprint",
+            "policyHash"
+          ],
+          "properties": {
+            "ordinal": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "argsSeq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "effectId": {
+              "type": "string"
+            },
+            "replay": {
+              "enum": ["safe", "never", "idempotent"]
+            },
+            "terminate": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parentEffectId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "resolvedPolicy": {
+              "$ref": "#/$defs/ResolvedToolCallPolicy"
+            },
+            "executionDomain": {
+              "$ref": "#/$defs/ExecutionDomain"
+            },
+            "definitionFingerprint": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "policyHash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "dispatchAttempt": {
+              "enum": [1, 2]
+            },
+            "dispatchPhase": {
+              "$ref": "#/$defs/DispatchPhase"
+            },
+            "status": {
+              "const": "completed"
+            }
+          },
+          "dependentRequired": {
+            "resolvedPolicy": ["executionDomain", "definitionFingerprint", "policyHash"],
+            "executionDomain": ["resolvedPolicy", "definitionFingerprint", "policyHash"],
+            "definitionFingerprint": ["resolvedPolicy", "executionDomain", "policyHash"],
+            "policyHash": ["resolvedPolicy", "executionDomain", "definitionFingerprint"]
+          }
+        }
+      ]
+    },
+    "ArtifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size", "mime"],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mime": {
+          "type": "string",
+          "maxLength": 128
+        }
+      }
+    },
+    "Verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "reasons"],
+      "properties": {
+        "outcome": {
+          "enum": ["pass", "fail", "needs_revision", "unavailable"]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      }
+    },
+    "AssistantOutput": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "effectId", "chars", "estimatedTokens"],
+          "properties": {
+            "state": { "enum": ["started", "progress"] },
+            "effectId": { "type": "string", "maxLength": 128 },
+            "chars": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text", "thinking"],
+              "properties": {
+                "text": { "type": "integer", "minimum": 0 },
+                "thinking": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "estimatedTokens": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "effectId", "chars", "estimatedTokens", "content"],
+          "properties": {
+            "state": { "const": "interrupted" },
+            "effectId": { "type": "string", "maxLength": 128 },
+            "chars": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text", "thinking"],
+              "properties": {
+                "text": { "type": "integer", "minimum": 0 },
+                "thinking": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "estimatedTokens": { "type": "integer", "minimum": 0 },
+            "content": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["type", "text"],
+                    "properties": { "type": { "const": "text" }, "text": { "type": "string" } }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["type", "text"],
+                    "properties": { "type": { "const": "thinking" }, "text": { "type": "string" } }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "PlanItems": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["items"],
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "text", "status"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "status": {
+                    "enum": ["todo", "doing", "done", "blocked"]
+                  },
+                  "check": {
+                    "type": "string",
+                    "maxLength": 2048
+                  }
+                }
+              }
+            },
+            "goal": { "type": "string", "minLength": 1, "maxLength": 2048 },
+            "reason": { "type": "string", "maxLength": 1024 },
+            "revoked": { "type": "boolean" },
+            "customInstructions": {
+              "type": "string",
+              "maxLength": 8192
+            }
+          }
+        }
+      ]
+    },
+    "BudgetState": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["slot", "escalate", "creditsUsed", "creditsCap"],
+          "properties": {
+            "slot": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "escalate": {
+              "type": "boolean"
+            },
+            "creditsUsed": {
+              "type": "number",
+              "minimum": 0
+            },
+            "creditsCap": {
+              "type": ["number", "null"],
+              "minimum": 0
+            },
+            "lastPreflight": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["tokens", "source"],
+              "properties": {
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "source": {
+                  "enum": ["count", "estimate"]
+                },
+                "boundHash": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "seq": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ArtifactJob": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["jobId", "status"],
+          "properties": {
+            "jobId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "status": {
+              "enum": ["queued", "running", "done", "failed", "cancelled"]
+            },
+            "ref": {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        }
+      ]
+    },
+    "InboxItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemId", "target", "content", "actor", "enqueuedAt"],
+      "properties": {
+        "system": { "$ref": "#/$defs/SystemInput" },
+        "deliveredBy": { "$ref": "#/$defs/InputDeliverer" },
+        "itemId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "target": {
+          "enum": ["next-turn", "next-step"]
+        },
+        "content": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ContentBlock"
+          }
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "commandId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "admissionId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "enqueuedAt": {
+          "type": "string"
+        },
+        "titleLocale": { "enum": ["en", "zh-CN"] },
+        "kind": {
+          "enum": ["prompt", "steer", "follow_up"]
+        },
+        "origin": { "enum": ["principal", "system"] },
+        "trust": {
+          "enum": ["trusted", "untrusted"]
+        }
+      }
+    },
+    "Inbox": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["items"],
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/InboxItem"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "HarnessEntryValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "title", "content", "scope", "version", "source"],
+      "properties": {
+        "kind": {
+          "enum": ["prompt", "memory", "skill", "subagent"]
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "scope": {
+          "enum": ["local", "global"]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "workflowRun": {
+          "description": "A skill generated from a finished `workflow` run of this session: the run's id.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "arguments": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      }
+    },
+    "HarnessEntry": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "id", "tombstone"],
+          "properties": {
+            "kind": {
+              "enum": ["prompt", "memory", "skill", "subagent"]
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "tombstone": {
+              "const": true
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/HarnessEntryValue"
+        }
+      ]
+    },
+    "EffectIntent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effectId", "kind", "replay"],
+      "properties": {
+        "effectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "parentEffectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "kind": {
+          "enum": ["inference", "tool", "compaction", "job", "media", "side-call"]
+        },
+        "tool": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["toolUseId", "name"],
+          "properties": {
+            "toolUseId": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        },
+        "replay": {
+          "enum": ["safe", "never", "idempotent"]
+        },
+        "argsSeq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "slot": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "not": {
+        "type": "object",
+        "required": ["kind", "replay"],
+        "properties": {
+          "kind": {
+            "enum": ["media", "side-call"]
+          },
+          "replay": {
+            "enum": ["safe", "idempotent"]
+          }
+        }
+      }
+    },
+    "EffectSettled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effectId", "outcome"],
+      "properties": {
+        "effectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "outcome": {
+          "enum": ["ok", "error", "aborted", "unknown"]
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "VerifierSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "tier", "verdict", "reasons"],
+      "properties": {
+        "scope": {
+          "enum": ["tool", "step", "turn", "task"]
+        },
+        "tier": {
+          "enum": [0, 1, 2]
+        },
+        "verdict": {
+          "enum": ["pass", "fail", "needs_revision"]
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "toolUseId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "credits": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "RepairDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["round", "decision", "verdictSeq"],
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "decision": {
+          "enum": ["repair", "park", "escalate", "complete"]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "verdictSeq": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "FormatDeviation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "model", "parserVersion", "sampleHash"],
+      "properties": {
+        "rule": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "responseModel": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "parserVersion": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "sampleHash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "Billing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["usdMicros", "source", "subscription"],
+      "properties": {
+        "usdMicros": { "type": "integer", "minimum": 0 },
+        "source": { "enum": ["gateway", "estimated"] },
+        "subscription": { "type": "boolean" }
+      }
+    },
+    "ResponseMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": "integer" },
+        "id": { "type": "string", "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 256 },
+        "headers": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z0-9-]{1,64}$" },
+          "maxProperties": 16,
+          "additionalProperties": { "type": "string", "maxLength": 256 }
+        },
+        "headerNames": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 128 }
+        }
+      }
+    },
+    "CostLedger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["purpose", "effectId", "tokens", "creditSource", "model"],
+      "properties": {
+        "purpose": {
+          "enum": [
+            "inference",
+            "compaction",
+            "verifier",
+            "subagent",
+            "media",
+            "tool",
+            "title",
+            "approval-guardian",
+            "side-call"
+          ]
+        },
+        "sourceTurn": { "type": "integer", "minimum": 1 },
+        "route": { "type": "string", "maxLength": 128 },
+        "adapter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id"],
+          "properties": {
+            "id": { "type": "string", "maxLength": 128 },
+            "version": { "type": "string", "maxLength": 64 }
+          }
+        },
+        "endpointHost": { "type": "string", "maxLength": 253 },
+        "caller": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "credits": {
+          "type": "number",
+          "minimum": 0
+        },
+        "billing": { "$ref": "#/$defs/Billing" },
+        "response": { "$ref": "#/$defs/ResponseMeta" },
+        "creditSource": {
+          "enum": ["gateway", "estimated", "unknown"]
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input", "output", "cacheRead", "cacheWrite"],
+          "properties": {
+            "input": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "output": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cacheRead": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cacheWrite": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reasoning": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "effectId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "timing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "providerCallMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Provider invocation wall time through adapter and capture cleanup; not the enclosing turn or provider service time."
+            },
+            "prepareMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Provider-local preparation before capture begins; excludes upstream context preparation."
+            },
+            "captureMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Union of blocking trace-capture intervals, including cleanup. Overlaps the other intervals; do not add again."
+            },
+            "dispatchMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Offset from provider entry to the first observed transport dispatch, after request capture. Absent without a transport observation."
+            },
+            "firstOutputMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Offset from provider entry to first decoded caller-visible text, thinking or tool output."
+            },
+            "outputMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Wall time from first visible output to observing the terminal outcome, including intervening local work."
+            },
+            "finalizeMs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Wall time from terminal observation to adapter and trace cleanup completion."
+            },
+            "ttftMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "stepGapMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "toolWallMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "gapPhases": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer"
+              }
+            },
+            "transport": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        },
+        "interrupted": {
+          "type": "boolean"
+        },
+        "adjustment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["of", "delta", "reason"],
+          "properties": {
+            "of": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "delta": {
+              "type": "number"
+            },
+            "usdMicrosDelta": {
+              "type": "integer"
+            },
+            "tokensDelta": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["input", "output", "cacheRead", "cacheWrite"],
+              "properties": {
+                "input": { "type": "integer" },
+                "output": { "type": "integer" },
+                "cacheRead": { "type": "integer" },
+                "cacheWrite": { "type": "integer" }
+              }
+            },
+            "fillsCredits": { "const": true },
+            "fillsBilling": { "const": true },
+            "reason": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        }
+      }
+    },
+    "ApprovalGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grantId",
+        "policyDigest",
+        "actorId",
+        "actorOrg",
+        "toolId",
+        "scope",
+        "policyVersion",
+        "createdAt",
+        "sourceDecisionId",
+        "issuer",
+        "definitionFingerprint",
+        "policyBinding"
+      ],
+      "properties": {
+        "grantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "policyDigest": { "type": "string", "pattern": "^sha256-[a-f0-9]{64}$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "actorOrg": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "toolId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "scope": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "policyVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sourceDecisionId": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "issuer": { "$ref": "#/$defs/Actor" },
+        "definitionFingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "policyBinding": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "revokedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "FeedbackRating": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targetSeq", "rating"],
+      "properties": {
+        "targetSeq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rating": {
+          "enum": ["up", "down"]
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      }
+    },
+    "FeedbackImplicit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targetSeq", "kind"],
+      "properties": {
+        "targetSeq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "enum": ["regenerate", "edit-resend", "reaction", "copy", "abort"]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "Participant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "participant", "surface"],
+      "properties": {
+        "action": {
+          "enum": ["join", "leave"]
+        },
+        "participant": {
+          "$ref": "#/$defs/Actor"
+        },
+        "surface": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "credentialKind": {
+          "type": "string",
+          "maxLength": 32
+        }
+      }
+    },
+    "HarnessRefine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trigger", "proposalId", "rationale", "edits", "baseline", "outcome"],
+      "properties": {
+        "trigger": {
+          "enum": ["auto", "manual", "compact", "rollback"]
+        },
+        "proposalId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rationale": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["op", "entry"],
+                "properties": {
+                  "op": {
+                    "const": "upsert"
+                  },
+                  "entry": {
+                    "$ref": "#/$defs/HarnessEntryValue"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["op", "kind", "id"],
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "kind": {
+                    "enum": ["prompt", "memory", "skill", "subagent"]
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "baseline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "version"],
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 258
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "expectedOutcome": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "outcome": {
+          "enum": ["applied", "rejected:conflict", "rejected:limit", "rejected:evidence", "rejected:prefix"]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "runId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rejectedEdits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "reason"],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 128
+              }
+            }
+          }
+        },
+        "rollbackOf": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "evidenceSeqs": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "DecisionPresentation": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$" },
+      "maxProperties": 16,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "fields"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "value"],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                "href": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "pattern": "^/([^/\\\\\\u0000-\\u0020\\u007f][^\\\\\\u0000-\\u0020\\u007f]*)?$"
+                }
+              }
+            }
+          },
+          "responseValue": {
+            "type": "string",
+            "maxLength": 8192
+          }
+        }
+      }
+    },
+    "DecisionSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "purpose", "subject", "prompt", "options"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "subject": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "presentation": { "$ref": "#/$defs/DecisionPresentation" },
+        "prompt": {
+          "type": "string",
+          "maxLength": 65536,
+          "minLength": 1
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "responseSchema": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          }
+        }
+      }
+    },
+    "DecisionHandle": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "sessionId"],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\\u0000]+$"
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[^\\u0000]+$"
+            },
+            "profileId": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "sessionId", "profileId"],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\\u0000]+$"
+            },
+            "sessionId": {
+              "type": "null"
+            },
+            "profileId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^[^\\u0000]+$"
+            }
+          }
+        }
+      ]
+    },
+    "DecisionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["option", "value"],
+      "properties": {
+        "option": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue"
+        }
+      }
+    },
+    "DecisionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "spec",
+        "subjectDigest",
+        "owner",
+        "operationId",
+        "sourcePackage",
+        "packageVersion",
+        "requestedBy",
+        "lane",
+        "createdAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/DecisionSpec"
+        },
+        "category": { "const": "permission" },
+        "subjectDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "operationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "sourcePackage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "packageVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "requestedBy": {
+          "$ref": "#/$defs/Actor"
+        },
+        "lane": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DecisionResult": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "at", "response", "answeredBy"],
+          "properties": {
+            "reason": {
+              "const": "answered"
+            },
+            "code": { "const": "full-access" },
+            "authorization": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["sessionId", "epoch"],
+              "properties": {
+                "sessionId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "epoch": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "response": {
+              "$ref": "#/$defs/DecisionResponse"
+            },
+            "answeredBy": {
+              "$ref": "#/$defs/Actor"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "at", "code"],
+          "properties": {
+            "reason": {
+              "enum": ["expired", "unavailable", "stopped", "invalidated"]
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\\u0000]+$"
+            }
+          }
+        }
+      ]
+    },
+    "DecisionConsumption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "operationId", "effectId"],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "operationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "effectId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[^\\u0000]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DecisionCommandReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commandId", "digest", "revision", "seq"],
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "DecisionSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handle", "revision", "request", "result", "answerCommand", "consumption", "invalidation"],
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/DecisionHandle"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "request": {
+          "$ref": "#/$defs/DecisionRequest"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisionResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answerCommand": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisionCommandReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "consumption": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisionConsumption"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invalidation": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["at", "code"],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[^\\u0000]+$"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/resource-control-contracts" },
+    { "path": "packages/protocol-validation" },
+    { "path": "packages/protocol" },
+    { "path": "packages/extension-api" },
+    { "path": "packages/core-common" },
+    { "path": "packages/core-child-control" },
+    { "path": "packages/core-ledger" },
+    { "path": "packages/core-effects" },
+    { "path": "packages/core" }
+  ]
+}
