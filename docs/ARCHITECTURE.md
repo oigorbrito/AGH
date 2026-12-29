@@ -1,24 +1,26 @@
 # Architecture
 
-**STATUS: PROVISIONAL — port stage 2**
+**STATUS: PROVISIONAL — port stage 3**
 
-This document describes only components present on `port/2-default-loop`. It does not
+This document describes components present on `port/3-optional-plugins`. It does not
 describe a complete or runnable Agnes Harness application.
 
 ## Purpose
 
 The repository retains its Python evidence harness and adds the upstream
-Agnes Harness TypeScript packages in cumulative stages. Stage 2 contains the
-Core execution library, default loop, plugin runtime, and their workspace
-dependencies. The source and package inventory are recorded in
+Agnes Harness TypeScript packages in cumulative stages. Stage 3 contains the
+Core, default loop, plugin runtime, and optional plugin payloads. The source
+and package inventory are recorded in
 [`UPSTREAM-PORT.md`](UPSTREAM-PORT.md).
 
 ## System boundary
 
-The imported packages are libraries in one pnpm workspace. The port does not
-include a process host, model-provider adapter, daemon, client, or user
-interface. The existing Python harness continues to assess repository-local
-evidence; it is not part of the Core runtime.
+Core and default-loop packages are libraries in one pnpm workspace. The
+optional plugin payloads are copied separately and are not installed as
+workspace packages. The port does not include a process host, model-provider
+adapter, daemon, client, or user interface. The existing Python harness
+continues to assess repository-local evidence; it is not part of the Core
+runtime.
 
 ## Components
 
@@ -33,6 +35,15 @@ Stage 1 includes `@agnes/core`, `@agnes/core-common`,
 `@agnes/resource-control-contracts`, and `@agnes/extension-api`. Workspace
 dependencies follow the upstream package manifests. Node and pnpm versions are
 pinned at the repository root.
+
+Stage 3 adds 16 source payloads under
+`packages/package-manager/bundled-plugins/`. They retain their upstream
+manifests, source, README files, and package-local license/notice files. They
+are not workspace dependencies here because their integration requires the
+omitted Host, package manager, and (for UI plugins) Web packages. The upstream
+`computer-use`, `fusion-x`, `jev-loop`, `judgment`, `knowledge`, and
+`superagent` manifests export missing `index.mjs` files; the port check reports
+these source gaps without fabricating code.
 
 ## External interfaces
 

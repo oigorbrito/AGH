@@ -34,3 +34,5 @@ jobs:
         run: pnpm test:core
       - name: Run default loop and plugin runtime tests
         run: pnpm test:default-loop
+      - name: Verify optional plugin payloads
+        run: pnpm test:optional-plugins

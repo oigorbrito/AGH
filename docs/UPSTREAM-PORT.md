@@ -44,11 +44,46 @@ package-local MIT license and vendoring records.
 
 ## Stage 3: `port/3-optional-plugins`
 
-Adds the 16 official bundled plugin packages from
-`packages/package-manager/bundled-plugins`. This staged port does not include
-Host, daemon, CLI, Web, Desktop, or the package manager service that installs
-and runs these payloads. The plugin packages are real upstream payloads, but
-the destination is not a standalone Agnes Harness application.
+Adds the 16 official bundled plugin payloads from
+`packages/package-manager/bundled-plugins`:
+
+- `browser` (`@agnes/browser`)
+- `computer-use` (`@agnes/computer-use`)
+- `conversation-ui` (`@agnes/conversation-ui`)
+- `deliverables-ui` (`@agnes/deliverables-ui`)
+- `document-reader` (`@agnes/document-reader`)
+- `fusion-x` (`@agnes/fusion-x`)
+- `goal-ui` (`@agnes/goal-ui`)
+- `interaction-ui` (`@agnes/interaction-ui`)
+- `jev-loop` (`@agnes/jev-loop`)
+- `judgment` (`@agnes/judgment`)
+- `knowledge` (`@agnes/knowledge`)
+- `mcp-helper` (`@agnes/mcp-helper`)
+- `navigation-ui` (`@agnes/navigation-ui`)
+- `plugin-helper` (`@agnes/plugin-helper`)
+- `skill-helper` (`@agnes/skill-helper`)
+- `superagent` (`@agnes/superagent`)
+
+Every payload keeps its upstream `package.json`, README, sources, and local
+license files. `jev-loop`, `judgment`, `knowledge`, and `superagent` also retain
+their `NOTICE`; `document-reader` retains its bundled third-party notices under
+`src/notices/`. The source revision has no `index.mjs` in `computer-use`,
+`fusion-x`, `jev-loop`, `judgment`, `knowledge`, or `superagent`, although their
+manifests export that path. The optional-payload check reports these as
+upstream gaps. The payloads are not added as workspace
+packages because that would require omitted `@agnes/web*` and Host packages.
+
+This stage does not include Host, daemon, CLI, Web, Desktop, or the package
+manager service that installs and runs these payloads. Several payload
+manifests therefore retain dependencies that are absent from this destination,
+including `@agnes/web-client`, `@agnes/web-ui`, `@agnes/web`,
+`@agnes/web-units`, `@agnes/web-foundation`, and `@agnes/web-conversation`.
+Their development dependencies also include React and its types, `playwright-core`,
+and the document-reader stack (`@hyzyla/pdfium`, `tesseract-wasm`, language
+data, `word-extractor`, and `yauzl`). These are not installed in the root
+workspace because the payloads remain outside it.
+The plugin packages are upstream payloads, not an integrated or standalone
+Agnes Harness application.
 
 ## Compatibility boundary
 

@@ -15,6 +15,7 @@ verify:
 	pnpm typecheck
 	pnpm test:core
 	pnpm test:default-loop
+	pnpm test:optional-plugins
 
 test: verify
 

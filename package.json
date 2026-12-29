@@ -9,7 +9,8 @@
   "scripts": {
     "typecheck": "node tools/toolchain/check.mjs && tsc -b",
     "test:core": "node tools/toolchain/check.mjs && vitest run packages/core/test/command-table-policy.test.ts packages/core-common/test packages/core-child-control/test packages/core-effects/test packages/protocol/test/validate.test.ts packages/protocol/test/schema-files.test.ts packages/protocol/test/security-boundary.test.ts packages/resource-control-contracts/test --maxWorkers=1",
-    "test:default-loop": "node tools/toolchain/check.mjs && vitest run packages/core/test/kernel.test.ts packages/core/test/gate.test.ts packages/core/test/turn-limits.test.ts packages/core/test/run-loop.test.ts packages/plugin-runtime/test packages/cordis/test packages/cordis-loader/test packages/loop-default --maxWorkers=1"
+    "test:default-loop": "node tools/toolchain/check.mjs && vitest run packages/core/test/kernel.test.ts packages/core/test/gate.test.ts packages/core/test/turn-limits.test.ts packages/core/test/run-loop.test.ts packages/plugin-runtime/test packages/cordis/test packages/cordis-loader/test packages/loop-default --maxWorkers=1",
+    "test:optional-plugins": "node tools/toolchain/check.mjs && node scripts/verify-optional-plugins.mjs"
   },
   "devDependencies": {
     "@types/node": "26.4.1",

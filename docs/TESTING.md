@@ -8,6 +8,7 @@ python -m unittest discover -s tests -v
 pnpm typecheck
 pnpm test:core
 pnpm test:default-loop
+pnpm test:optional-plugins
 ```
 
 The TypeScript packages use Node `24.20.0` and pnpm `10.34.5`, pinned by
@@ -20,6 +21,7 @@ mise exec -- node tools/toolchain/run.mjs install --frozen-lockfile
 mise exec -- node tools/toolchain/run.mjs typecheck
 mise exec -- node tools/toolchain/run.mjs test:core
 mise exec -- node tools/toolchain/run.mjs test:default-loop
+mise exec -- node tools/toolchain/run.mjs test:optional-plugins
 ```
 
 ## Current test scope
@@ -28,7 +30,9 @@ The Python tests cover the evidence harness. `test:core` selects upstream
 contract tests for the Core dependency closure. `test:default-loop` covers the
 Core kernel/gate loop cases, plugin runtime, Cordis, and loader. The TypeScript
 build checks all imported production source. Host, daemon, CLI, UI, and bundled
-optional plugin package-manager integration remain outside this branch.
+optional plugin package-manager integration remain outside this branch. The
+optional plugin check validates all 16 source manifests/licenses and reports
+the two entrypoints absent in this upstream revision as explicit gaps.
 
 ## Maturity trigger
 
