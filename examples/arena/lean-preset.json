@@ -1,0 +1,16 @@
+{
+  "name": "arena-lean",
+  "surfaces": [
+    "cli"
+  ],
+  "tools": {
+    "allow": [
+      "read",
+      "write",
+      "edit",
+      "shell",
+      "agent",
+      "stop"
+    ]
+  }
+}
